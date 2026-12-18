@@ -1,0 +1,15 @@
+# Never commit prebuilt binaries, GApps/Fcitx5 APKs/APEXes/SOs, or signing keys
+*.apk
+*.apex
+*.so
+*.jar
+*.zip
+*.img
+*.bin
+*.pk8
+*.pem
+*.jks
+*.keystore
+fcitx5/lib/
+gapps/prebuilt/
+gapps/proprietary/

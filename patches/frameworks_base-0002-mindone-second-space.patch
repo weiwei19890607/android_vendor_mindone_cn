@@ -1,0 +1,1558 @@
+From 30c7d08fd487eb17ce291c1f888e59232447b0f5 Mon Sep 17 00:00:00 2001
+From: Gawain <weiwei19890607@hotmail.com>
+Date: Fri, 18 Dec 2026 23:43:15 +0800
+Subject: [PATCH] mindone-cn: implement Xiaomi-style Second Space (dual-PIN,
+ dual-pool FP, stealth & CE lock)
+
+Change-Id: If9d21e06213006523b9af0348ba58e369482aa7a
+---
+ core/java/android/os/ISecondSpaceManager.aidl |  33 +
+ core/java/android/os/SecondSpaceManager.java  | 233 +++++
+ .../KeyguardAbsKeyInputViewController.java    |   4 +
+ .../KeyguardPatternViewController.java        |   4 +
+ .../keyguard/KeyguardViewMediator.java        |  16 +
+ .../com/android/server/am/UserController.java |   9 +
+ .../fingerprint/FingerprintService.java       |  29 +-
+ .../aidl/FingerprintAuthenticationClient.java |  45 +
+ .../locksettings/LockSettingsService.java     |  35 +-
+ .../android/server/pm/UserTypeFactory.java    |   4 +-
+ .../SecondSpaceManagerInternal.java           |  46 +
+ .../SecondSpaceManagerService.java            | 915 ++++++++++++++++++
+ .../java/com/android/server/SystemServer.java |   9 +
+ 13 files changed, 1377 insertions(+), 5 deletions(-)
+ create mode 100644 core/java/android/os/ISecondSpaceManager.aidl
+ create mode 100644 core/java/android/os/SecondSpaceManager.java
+ create mode 100644 services/core/java/com/android/server/secondspace/SecondSpaceManagerInternal.java
+ create mode 100644 services/core/java/com/android/server/secondspace/SecondSpaceManagerService.java
+
+diff --git a/core/java/android/os/ISecondSpaceManager.aidl b/core/java/android/os/ISecondSpaceManager.aidl
+new file mode 100644
+index 000000000000..b3202ba607ff
+--- /dev/null
++++ b/core/java/android/os/ISecondSpaceManager.aidl
+@@ -0,0 +1,33 @@
++/*
++ * Copyright (C) 2026 MindOne CN Project
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package android.os;
++
++/** @hide */
++interface ISecondSpaceManager {
++    boolean hasSecondSpace();
++    int getSecondSpaceUserId();
++    boolean isSecondSpaceUser(int userId);
++    boolean isInSecondSpace();
++    boolean shouldShowSettingsEntry();
++
++    int createSecondSpace(String name);
++    boolean switchSpaceSilent(int targetUserId);
++    boolean deleteSecondSpace();
++    boolean lockSecondSpaceNow();
++
++    boolean isHideMainEntryEnabled();
++    void setHideMainEntryEnabled(boolean hide);
++    int getAutoLockMode();
++    void setAutoLockMode(int mode);
++
++    void registerTriggerFinger(int ownerUserId, int fingerId, int targetSpaceUserId);
++    void unregisterTriggerFinger(int ownerUserId, int fingerId);
++    int[] getTriggerFingerIds(int ownerUserId);
++
++    boolean isSpaceSwitchInProgress();
++    boolean consumePendingUnlock(int targetUserId);
++
++    boolean installExistingPackageInSecondSpace(String packageName);
++}
+diff --git a/core/java/android/os/SecondSpaceManager.java b/core/java/android/os/SecondSpaceManager.java
+new file mode 100644
+index 000000000000..317eac5f25ba
+--- /dev/null
++++ b/core/java/android/os/SecondSpaceManager.java
+@@ -0,0 +1,233 @@
++/*
++ * Copyright (C) 2026 MindOne CN Project
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package android.os;
++
++import android.annotation.Nullable;
++import android.util.Log;
++
++/**
++ * Client-side helper for MindOne Second Space (Xiaomi-style full secondary space).
++ * @hide
++ */
++public final class SecondSpaceManager {
++    private static final String TAG = "SecondSpaceManager";
++
++    /** @hide */
++    public static final String SERVICE_NAME = "second_space";
++
++    /** Auto-lock mode: fluid daily mode (freeze background, keep CE unlocked for instant FP switch). */
++    public static final int AUTO_LOCK_NEVER = 0;
++    /** Auto-lock mode: stop & evict CE key 5 minutes after leaving Second Space. */
++    public static final int AUTO_LOCK_5_MIN = 1;
++    /** Auto-lock mode: stop & evict CE key immediately on leaving Second Space or screen off. */
++    public static final int AUTO_LOCK_IMMEDIATE = 2;
++
++    private SecondSpaceManager() {}
++
++    @Nullable
++    public static ISecondSpaceManager getService() {
++        IBinder b = ServiceManager.getService(SERVICE_NAME);
++        return b != null ? ISecondSpaceManager.Stub.asInterface(b) : null;
++    }
++
++    public static boolean hasSecondSpace() {
++        ISecondSpaceManager svc = getService();
++        if (svc == null) return false;
++        try {
++            return svc.hasSecondSpace();
++        } catch (RemoteException e) {
++            Log.w(TAG, "hasSecondSpace failed", e);
++            return false;
++        }
++    }
++
++    public static int getSecondSpaceUserId() {
++        ISecondSpaceManager svc = getService();
++        if (svc == null) return UserHandle.USER_NULL;
++        try {
++            return svc.getSecondSpaceUserId();
++        } catch (RemoteException e) {
++            Log.w(TAG, "getSecondSpaceUserId failed", e);
++            return UserHandle.USER_NULL;
++        }
++    }
++
++    public static boolean isSecondSpaceUser(int userId) {
++        ISecondSpaceManager svc = getService();
++        if (svc == null) return false;
++        try {
++            return svc.isSecondSpaceUser(userId);
++        } catch (RemoteException e) {
++            return false;
++        }
++    }
++
++    public static boolean isInSecondSpace() {
++        ISecondSpaceManager svc = getService();
++        if (svc == null) return false;
++        try {
++            return svc.isInSecondSpace();
++        } catch (RemoteException e) {
++            return false;
++        }
++    }
++
++    public static boolean shouldShowSettingsEntry() {
++        ISecondSpaceManager svc = getService();
++        if (svc == null) return false;
++        try {
++            return svc.shouldShowSettingsEntry();
++        } catch (RemoteException e) {
++            Log.w(TAG, "shouldShowSettingsEntry failed", e);
++            return false;
++        }
++    }
++
++    public static int createSecondSpace(String name) {
++        ISecondSpaceManager svc = getService();
++        if (svc == null) return UserHandle.USER_NULL;
++        try {
++            return svc.createSecondSpace(name);
++        } catch (RemoteException e) {
++            Log.e(TAG, "createSecondSpace failed", e);
++            return UserHandle.USER_NULL;
++        }
++    }
++
++    public static boolean switchSpaceSilent(int targetUserId) {
++        ISecondSpaceManager svc = getService();
++        if (svc == null) return false;
++        try {
++            return svc.switchSpaceSilent(targetUserId);
++        } catch (RemoteException e) {
++            Log.e(TAG, "switchSpaceSilent failed", e);
++            return false;
++        }
++    }
++
++    public static boolean deleteSecondSpace() {
++        ISecondSpaceManager svc = getService();
++        if (svc == null) return false;
++        try {
++            return svc.deleteSecondSpace();
++        } catch (RemoteException e) {
++            Log.e(TAG, "deleteSecondSpace failed", e);
++            return false;
++        }
++    }
++
++    public static boolean lockSecondSpaceNow() {
++        ISecondSpaceManager svc = getService();
++        if (svc == null) return false;
++        try {
++            return svc.lockSecondSpaceNow();
++        } catch (RemoteException e) {
++            Log.e(TAG, "lockSecondSpaceNow failed", e);
++            return false;
++        }
++    }
++
++    public static boolean isHideMainEntryEnabled() {
++        ISecondSpaceManager svc = getService();
++        if (svc == null) return false;
++        try {
++            return svc.isHideMainEntryEnabled();
++        } catch (RemoteException e) {
++            return false;
++        }
++    }
++
++    public static void setHideMainEntryEnabled(boolean hide) {
++        ISecondSpaceManager svc = getService();
++        if (svc == null) return;
++        try {
++            svc.setHideMainEntryEnabled(hide);
++        } catch (RemoteException e) {
++            Log.e(TAG, "setHideMainEntryEnabled failed", e);
++        }
++    }
++
++    public static int getAutoLockMode() {
++        ISecondSpaceManager svc = getService();
++        if (svc == null) return AUTO_LOCK_NEVER;
++        try {
++            return svc.getAutoLockMode();
++        } catch (RemoteException e) {
++            return AUTO_LOCK_NEVER;
++        }
++    }
++
++    public static void setAutoLockMode(int mode) {
++        ISecondSpaceManager svc = getService();
++        if (svc == null) return;
++        try {
++            svc.setAutoLockMode(mode);
++        } catch (RemoteException e) {
++            Log.e(TAG, "setAutoLockMode failed", e);
++        }
++    }
++
++    public static void registerTriggerFinger(int ownerUserId, int fingerId, int targetSpaceUserId) {
++        ISecondSpaceManager svc = getService();
++        if (svc == null) return;
++        try {
++            svc.registerTriggerFinger(ownerUserId, fingerId, targetSpaceUserId);
++        } catch (RemoteException e) {
++            Log.e(TAG, "registerTriggerFinger failed", e);
++        }
++    }
++
++    public static void unregisterTriggerFinger(int ownerUserId, int fingerId) {
++        ISecondSpaceManager svc = getService();
++        if (svc == null) return;
++        try {
++            svc.unregisterTriggerFinger(ownerUserId, fingerId);
++        } catch (RemoteException e) {
++            Log.e(TAG, "unregisterTriggerFinger failed", e);
++        }
++    }
++
++    public static int[] getTriggerFingerIds(int ownerUserId) {
++        ISecondSpaceManager svc = getService();
++        if (svc == null) return new int[0];
++        try {
++            int[] ids = svc.getTriggerFingerIds(ownerUserId);
++            return ids != null ? ids : new int[0];
++        } catch (RemoteException e) {
++            return new int[0];
++        }
++    }
++
++    public static boolean isSpaceSwitchInProgress() {
++        ISecondSpaceManager svc = getService();
++        if (svc == null) return false;
++        try {
++            return svc.isSpaceSwitchInProgress();
++        } catch (RemoteException e) {
++            return false;
++        }
++    }
++
++    public static boolean consumePendingUnlock(int targetUserId) {
++        ISecondSpaceManager svc = getService();
++        if (svc == null) return false;
++        try {
++            return svc.consumePendingUnlock(targetUserId);
++        } catch (RemoteException e) {
++            return false;
++        }
++    }
++
++    public static boolean installExistingPackageInSecondSpace(String packageName) {
++        ISecondSpaceManager svc = getService();
++        if (svc == null) return false;
++        try {
++            return svc.installExistingPackageInSecondSpace(packageName);
++        } catch (RemoteException e) {
++            Log.e(TAG, "installExistingPackageInSecondSpace failed", e);
++            return false;
++        }
++    }
++}
+diff --git a/packages/SystemUI/src/com/android/keyguard/KeyguardAbsKeyInputViewController.java b/packages/SystemUI/src/com/android/keyguard/KeyguardAbsKeyInputViewController.java
+index 127f5da684d8..bb6a99679959 100644
+--- a/packages/SystemUI/src/com/android/keyguard/KeyguardAbsKeyInputViewController.java
++++ b/packages/SystemUI/src/com/android/keyguard/KeyguardAbsKeyInputViewController.java
+@@ -221,6 +221,10 @@ public abstract class KeyguardAbsKeyInputViewController<T extends KeyguardAbsKey
+                 getKeyguardSecurityCallback().dismiss(true, userId, getSecurityMode());
+             }
+         } else {
++            if (android.os.SecondSpaceManager.isSpaceSwitchInProgress()) {
++                mView.resetPasswordText(false /* animate */, false /* announce */);
++                return;
++            }
+             mBouncerHapticPlayer.playAuthenticationFeedback(
+                     /* authenticationSucceeded = */false
+             );
+diff --git a/packages/SystemUI/src/com/android/keyguard/KeyguardPatternViewController.java b/packages/SystemUI/src/com/android/keyguard/KeyguardPatternViewController.java
+index cf0fec882cbe..ec74789e67d0 100644
+--- a/packages/SystemUI/src/com/android/keyguard/KeyguardPatternViewController.java
++++ b/packages/SystemUI/src/com/android/keyguard/KeyguardPatternViewController.java
+@@ -213,6 +213,10 @@ public class KeyguardPatternViewController
+                     getKeyguardSecurityCallback().dismiss(true, userId, SecurityMode.Pattern);
+                 }
+             } else {
++                if (android.os.SecondSpaceManager.isSpaceSwitchInProgress()) {
++                    mLockPatternView.clearPattern();
++                    return;
++                }
+                 mBouncerHapticPlayer.playAuthenticationFeedback(
+                         /* authenticationSucceeded= */false
+                 );
+diff --git a/packages/SystemUI/src/com/android/systemui/keyguard/KeyguardViewMediator.java b/packages/SystemUI/src/com/android/systemui/keyguard/KeyguardViewMediator.java
+index cf7475590e9f..256e64bf9aac 100644
+--- a/packages/SystemUI/src/com/android/systemui/keyguard/KeyguardViewMediator.java
++++ b/packages/SystemUI/src/com/android/systemui/keyguard/KeyguardViewMediator.java
+@@ -730,6 +730,10 @@ public class KeyguardViewMediator implements CoreStartable,
+     void handleUserSwitching(int userId, Runnable resultCallback) {
+         Log.d(TAG, String.format("onUserSwitching %d", userId));
+         synchronized (KeyguardViewMediator.this) {
++            if (android.os.SecondSpaceManager.isSpaceSwitchInProgress()) {
++                resultCallback.run();
++                return;
++            }
+             if(!mLockPatternUtils.isSecure(userId)) {
+                 dismiss(null, null);
+                 resultCallback.run();
+@@ -775,6 +779,18 @@ public class KeyguardViewMediator implements CoreStartable,
+     @VisibleForTesting
+     void handleUserSwitchComplete(int userId) {
+         Log.d(TAG, String.format("onUserSwitchComplete %d", userId));
++        if (android.os.SecondSpaceManager.consumePendingUnlock(userId)) {
++            Log.i(TAG, "SecondSpace: dismissing keyguard directly for user " + userId);
++            mHandler.postDelayed(() -> {
++                synchronized (KeyguardViewMediator.this) {
++                    if (mShowing) {
++                        tryKeyguardDone(userId);
++                    }
++                }
++            }, 150);
++            adjustStatusBarLocked();
++            return;
++        }
+         if (!transitionToBouncerWhileSwitchingUsersFlagEnabled()) {
+             // Calling dismiss on a secure user will show the bouncer
+             if (mLockPatternUtils.isSecure(userId)) {
+diff --git a/services/core/java/com/android/server/am/UserController.java b/services/core/java/com/android/server/am/UserController.java
+index 058367b9a323..57904aacb965 100644
+--- a/services/core/java/com/android/server/am/UserController.java
++++ b/services/core/java/com/android/server/am/UserController.java
+@@ -2579,6 +2579,15 @@ class UserController implements Handler.Callback {
+     }
+ 
+     private void showUserSwitchDialog(Pair<UserInfo, UserInfo> fromToUserPair) {
++        // MindOne Second Space: completely silent user switch (no dialog, no avatar, no toast)
++        final com.android.server.secondspace.SecondSpaceManagerInternal ssmi =
++                LocalServices.getService(
++                        com.android.server.secondspace.SecondSpaceManagerInternal.class);
++        if (ssmi != null && ssmi.isSecondSpaceSwitch(
++                fromToUserPair.first.id, fromToUserPair.second.id)) {
++            sendStartUserSwitchFgMessage(fromToUserPair.second.id);
++            return;
++        }
+         // The dialog will show and then initiate the user switch by calling startUserInForeground
+         mInjector.showUserSwitchingDialog(fromToUserPair.first, fromToUserPair.second,
+                 getSwitchingFromUserMessageUnchecked(fromToUserPair.first.id),
+diff --git a/services/core/java/com/android/server/biometrics/sensors/fingerprint/FingerprintService.java b/services/core/java/com/android/server/biometrics/sensors/fingerprint/FingerprintService.java
+index 29c12675361a..285a64d731d2 100644
+--- a/services/core/java/com/android/server/biometrics/sensors/fingerprint/FingerprintService.java
++++ b/services/core/java/com/android/server/biometrics/sensors/fingerprint/FingerprintService.java
+@@ -797,7 +797,8 @@ public class FingerprintService extends SystemService {
+                 return false;
+             }
+ 
+-            return provider.getEnrolledFingerprints(sensorId, userId).size() > 0;
++            List<Fingerprint> fps = provider.getEnrolledFingerprints(sensorId, userId);
++            return !filterSecondSpaceTriggerFingers(fps, userId, opPackageName).isEmpty();
+         }
+ 
+         @android.annotation.EnforcePermission(android.Manifest.permission.USE_BIOMETRIC_INTERNAL)
+@@ -1150,6 +1151,28 @@ public class FingerprintService extends SystemService {
+     }
+ 
+     @NonNull
++    private List<Fingerprint> filterSecondSpaceTriggerFingers(
++            List<Fingerprint> fps, int userId, String opPackageName) {
++        if (fps == null || fps.isEmpty()) return fps;
++        // SystemUI (Keyguard) needs to know a sensor has enrollments to listen for trigger fingers;
++        // SecondSpace app needs full visibility when managing bindings.
++        if ("com.android.systemui".equals(opPackageName)
++                || "org.mindone.secondspace".equals(opPackageName)) {
++            return fps;
++        }
++        final com.android.server.secondspace.SecondSpaceManagerInternal ssmi =
++                com.android.server.LocalServices.getService(
++                        com.android.server.secondspace.SecondSpaceManagerInternal.class);
++        if (ssmi == null || !ssmi.hasSecondSpace()) return fps;
++        List<Fingerprint> filtered = new ArrayList<>(fps.size());
++        for (Fingerprint fp : fps) {
++            if (!ssmi.isHiddenTriggerFinger(userId, fp.getBiometricId())) {
++                filtered.add(fp);
++            }
++        }
++        return filtered;
++    }
++
+     private List<Fingerprint> getEnrolledFingerprintsDeprecated(int userId, String opPackageName) {
+         final Pair<Integer, ServiceProvider> provider = mRegistry.getSingleProvider();
+         if (provider == null) {
+@@ -1158,7 +1181,9 @@ public class FingerprintService extends SystemService {
+             return Collections.emptyList();
+         }
+ 
+-        return provider.second.getEnrolledFingerprints(provider.first, userId);
++        return filterSecondSpaceTriggerFingers(
++                provider.second.getEnrolledFingerprints(provider.first, userId),
++                userId, opPackageName);
+     }
+ 
+     /** Checks for public API invocations to ensure that permissions, etc are granted/correct. */
+diff --git a/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/FingerprintAuthenticationClient.java b/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/FingerprintAuthenticationClient.java
+index cd864eb43e84..532290a9b542 100644
+--- a/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/FingerprintAuthenticationClient.java
++++ b/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/FingerprintAuthenticationClient.java
+@@ -176,6 +176,51 @@ public class FingerprintAuthenticationClient
+             BiometricAuthenticator.Identifier identifier,
+             boolean authenticated,
+             ArrayList<Byte> token) {
++        // MindOne Second Space: Dual-Pool trigger finger routing & strict anti-privilege-escalation
++        if (authenticated && identifier != null) {
++            final com.android.server.secondspace.SecondSpaceManagerInternal ssmi =
++                    com.android.server.LocalServices.getService(
++                            com.android.server.secondspace.SecondSpaceManagerInternal.class);
++            if (ssmi != null) {
++                final int targetSpace = ssmi.getSwitchTargetForFinger(
++                        getTargetUserId(), identifier.getBiometricId());
++                if (targetSpace != android.os.UserHandle.USER_NULL) {
++                    if (!isKeyguard()) {
++                        // HARD REJECT for any non-Keyguard app (banking/WeChat/BiometricPrompt)!
++                        // Discard HardwareAuthToken completely so Keystore never receives it.
++                        Slog.w(TAG, "SecondSpace: rejected trigger finger "
++                                + identifier.getBiometricId() + " for non-Keyguard caller");
++                        authenticated = false;
++                        identifier = null;
++                        token = null;
++                    } else {
++                        final com.android.server.pm.UserManagerInternal umi =
++                                com.android.server.LocalServices.getService(
++                                        com.android.server.pm.UserManagerInternal.class);
++                        final boolean targetCeUnlocked =
++                                umi != null && umi.isUserUnlockingOrUnlocked(targetSpace);
++                        if (targetCeUnlocked) {
++                            // AFU: silent 1-touch switch straight into targetSpace without
++                            // unlocking or flashing the old user's desktop!
++                            Slog.i(TAG, "SecondSpace: Keyguard trigger finger -> switching to user "
++                                    + targetSpace);
++                            ssmi.requestSpaceSwitchAndUnlock(targetSpace);
++                            mState = STATE_STOPPED;
++                            mSensorOverlays.hide(getSensorId());
++                            mCallback.onClientFinished(this, true /* success */);
++                            return;
++                        } else {
++                            // BFU (CE locked after reboot or auto-lock): never bypass FBE!
++                            Slog.i(TAG, "SecondSpace: target user " + targetSpace
++                                    + " CE locked (BFU); requiring PIN");
++                            authenticated = false;
++                            identifier = null;
++                            token = null;
++                        }
++                    }
++                }
++            }
++        }
+         super.onAuthenticated(identifier, authenticated, token);
+         handleLockout(authenticated);
+         if (authenticated) {
+diff --git a/services/core/java/com/android/server/locksettings/LockSettingsService.java b/services/core/java/com/android/server/locksettings/LockSettingsService.java
+index b0d81fbefcd6..a0dd09ea2ed8 100644
+--- a/services/core/java/com/android/server/locksettings/LockSettingsService.java
++++ b/services/core/java/com/android/server/locksettings/LockSettingsService.java
+@@ -2551,9 +2551,42 @@ public class LockSettingsService extends ILockSettings.Stub {
+     public VerifyCredentialResponse checkCredential(LockscreenCredential credential, int userId,
+             ICheckCredentialProgressCallback progressCallback) {
+         checkReadPermission();
++        final boolean callerIsKeyguard = mContext.checkCallingPermission(
++                android.Manifest.permission.CONTROL_KEYGUARD) == PackageManager.PERMISSION_GRANTED;
+         final long identity = Binder.clearCallingIdentity();
+         try {
+-            return doVerifyCredential(credential, userId, progressCallback, 0 /* flags */);
++            VerifyCredentialResponse response =
++                    doVerifyCredential(credential, userId, progressCallback, 0 /* flags */);
++            if (callerIsKeyguard
++                    && !response.isMatched()
++                    && !response.hasTimeout() && !response.isCredTooShort() && !response.isCredAlreadyTried()) {
++                final com.android.server.secondspace.SecondSpaceManagerInternal ssmi =
++                        LocalServices.getService(
++                                com.android.server.secondspace.SecondSpaceManagerInternal.class);
++                final int altUserId = ssmi != null
++                        ? ssmi.getAlternateSpaceUserId(userId) : UserHandle.USER_NULL;
++                if (altUserId != UserHandle.USER_NULL
++                        && getCredentialType(altUserId) != CREDENTIAL_TYPE_NONE) {
++                    VerifyCredentialResponse altResponse = doVerifyCredential(
++                            credential, altUserId, null /* progressCallback */, 0 /* flags */);
++                    if (altResponse.isMatched()) {
++                        synchronized (mSpManager) {
++                            final long curProtectorId = getCurrentLskfBasedProtectorId(userId);
++                            if (curProtectorId != SyntheticPasswordManager.NULL_PROTECTOR_ID) {
++                                mSoftwareRateLimiter.reportSuccess(
++                                        new LskfIdentifier(userId, curProtectorId));
++                            }
++                        }
++                        mStrongAuth.reportUnlock(altUserId);
++                        ssmi.requestSpaceSwitchAndUnlock(altUserId);
++                        // Keep old user's Keyguard opaque (do not unlock/flash old space);
++                        // Keyguard controller sees isSpaceSwitchInProgress() and stays silent
++                        // until KeyguardViewMediator unlocks straight into altUserId.
++                        return VerifyCredentialResponse.credIncorrect();
++                    }
++                }
++            }
++            return response;
+         } finally {
+             Binder.restoreCallingIdentity(identity);
+             LockscreenCredential.zeroizeIfFromParcel(credential);
+diff --git a/services/core/java/com/android/server/pm/UserTypeFactory.java b/services/core/java/com/android/server/pm/UserTypeFactory.java
+index dbc2f0debb9b..2b2ac391e39d 100644
+--- a/services/core/java/com/android/server/pm/UserTypeFactory.java
++++ b/services/core/java/com/android/server/pm/UserTypeFactory.java
+@@ -319,8 +319,8 @@ public final class UserTypeFactory {
+                 .setProfileParentRequired(true)
+                 .setMaxAllowed(1)
+                 .setMaxAllowedPerParent(1)
+-                .setEnabled(!android.multiuser.Flags.blockPrivateSpaceCreation()
+-                        || !ActivityManager.isLowRamDeviceStatic() ? 1 : 0)
++                // MindOne Second Space: disable native Private Space to avoid duplicate UX
++                .setEnabled(0)
+                 .setLabels(R.string.profile_label_private)
+                 .setIconBadge(com.android.internal.R.drawable.ic_private_profile_icon_badge)
+                 .setBadgePlain(com.android.internal.R.drawable.ic_private_profile_badge)
+diff --git a/services/core/java/com/android/server/secondspace/SecondSpaceManagerInternal.java b/services/core/java/com/android/server/secondspace/SecondSpaceManagerInternal.java
+new file mode 100644
+index 000000000000..4590d433905e
+--- /dev/null
++++ b/services/core/java/com/android/server/secondspace/SecondSpaceManagerInternal.java
+@@ -0,0 +1,46 @@
++/*
++ * Copyright (C) 2026 MindOne CN Project
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.android.server.secondspace;
++
++/**
++ * In-process system_server interface for Second Space hooks.
++ */
++public abstract class SecondSpaceManagerInternal {
++    public abstract boolean hasSecondSpace();
++
++    public abstract int getSecondSpaceUserId();
++
++    public abstract boolean isSecondSpaceUser(int userId);
++
++    /**
++     * Given the current foreground userId (0 or secondUserId), returns the alternate space userId,
++     * or UserHandle.USER_NULL if Second Space does not exist or userId is neither space.
++     */
++    public abstract int getAlternateSpaceUserId(int currentUserId);
++
++    /**
++     * Returns true if switching between fromUserId and toUserId involves the Second Space
++     * and must suppress the native "Switching to..." dialog.
++     */
++    public abstract boolean isSecondSpaceSwitch(int fromUserId, int toUserId);
++
++    /**
++     * Returns the target space userId if (ownerUserId, fingerId) is a registered cross-space
++     * trigger fingerprint; otherwise UserHandle.USER_NULL.
++     */
++    public abstract int getSwitchTargetForFinger(int ownerUserId, int fingerId);
++
++    /**
++     * Returns true if fingerId in ownerUserId is a hidden Second Space trigger fingerprint
++     * that must be hidden from Settings/apps and rejected for non-Keyguard authentication.
++     */
++    public abstract boolean isHiddenTriggerFinger(int ownerUserId, int fingerId);
++
++    /**
++     * Initiates a silent space switch and arms the short-lived Keyguard unlock token so
++     * KeyguardViewMediator dismisses Keyguard straight into targetUserId upon switch completion.
++     */
++    public abstract boolean requestSpaceSwitchAndUnlock(int targetUserId);
++}
+diff --git a/services/core/java/com/android/server/secondspace/SecondSpaceManagerService.java b/services/core/java/com/android/server/secondspace/SecondSpaceManagerService.java
+new file mode 100644
+index 000000000000..27297e6f17c1
+--- /dev/null
++++ b/services/core/java/com/android/server/secondspace/SecondSpaceManagerService.java
+@@ -0,0 +1,915 @@
++/*
++ * Copyright (C) 2026 MindOne CN Project
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.android.server.secondspace;
++
++import android.Manifest;
++import android.annotation.NonNull;
++import android.annotation.Nullable;
++import android.app.ActivityManager;
++import android.app.IStopUserCallback;
++import android.app.UserSwitchObserver;
++import android.content.BroadcastReceiver;
++import android.content.Context;
++import android.content.Intent;
++import android.content.IntentFilter;
++import android.content.pm.PackageManager;
++import android.content.pm.UserInfo;
++import android.hardware.fingerprint.Fingerprint;
++import android.hardware.fingerprint.IFingerprintService;
++import android.hardware.fingerprint.IFingerprintServiceReceiver;
++import android.os.Binder;
++import android.os.Environment;
++import android.os.FileUtils;
++import android.os.Handler;
++import android.os.IBinder;
++import android.os.ISecondSpaceManager;
++import android.os.Looper;
++import android.os.PowerManager;
++import android.os.Process;
++import android.os.RemoteException;
++import android.os.ResultReceiver;
++import android.os.SecondSpaceManager;
++import android.os.ServiceManager;
++import android.os.ShellCallback;
++import android.os.ShellCommand;
++import android.os.SystemClock;
++import android.os.UserHandle;
++import android.os.UserManager;
++import android.provider.Settings;
++import android.util.AtomicFile;
++import android.util.Slog;
++import android.util.SparseIntArray;
++import android.util.Xml;
++
++import com.android.internal.annotations.GuardedBy;
++import com.android.modules.utils.TypedXmlPullParser;
++import com.android.modules.utils.TypedXmlSerializer;
++import com.android.server.IoThread;
++import com.android.server.LocalServices;
++import com.android.server.SystemService;
++import com.android.server.pm.UserManagerInternal;
++
++import org.xmlpull.v1.XmlPullParser;
++
++import java.io.File;
++import java.io.FileDescriptor;
++import java.io.FileInputStream;
++import java.io.FileOutputStream;
++import java.io.PrintWriter;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.concurrent.CountDownLatch;
++import java.util.concurrent.TimeUnit;
++
++/**
++ * MindOne Second Space system service (Xiaomi-style full secondary space).
++ */
++public class SecondSpaceManagerService extends ISecondSpaceManager.Stub {
++    private static final String TAG = "SecondSpaceManagerService";
++
++    private static final String STATE_FILE_NAME = "second_space.xml";
++    private static final String TAG_ROOT = "second-space";
++    private static final String TAG_FINGER = "trigger-finger";
++    private static final String ATTR_USER_ID = "user-id";
++    private static final String ATTR_HIDE_MAIN_ENTRY = "hide-main-entry";
++    private static final String ATTR_AUTO_LOCK_MODE = "auto-lock-mode";
++    private static final String ATTR_OWNER_USER = "owner-user";
++    private static final String ATTR_FINGER_ID = "finger-id";
++    private static final String ATTR_TARGET_USER = "target-user";
++
++    private static final long PENDING_UNLOCK_TIMEOUT_MS = 12_000L;
++    private static final long AUTO_LOCK_5_MIN_MS = 5 * 60 * 1000L;
++    private static final long AUTO_LOCK_IMMEDIATE_DELAY_MS = 2_500L;
++
++    private final Context mContext;
++    private final Object mLock = new Object();
++    private final AtomicFile mStateFile;
++    private final Handler mHandler;
++
++    @GuardedBy("mLock")
++    private int mSecondUserId = UserHandle.USER_NULL;
++
++    @GuardedBy("mLock")
++    private boolean mHideMainEntry = false;
++
++    @GuardedBy("mLock")
++    private int mAutoLockMode = SecondSpaceManager.AUTO_LOCK_NEVER;
++
++    // Maps fingerId -> targetSpaceUserId for User 0 (main space)
++    @GuardedBy("mLock")
++    private final SparseIntArray mMainTriggerFingers = new SparseIntArray();
++
++    // Maps fingerId -> targetSpaceUserId for Second Space user
++    @GuardedBy("mLock")
++    private final SparseIntArray mSecondTriggerFingers = new SparseIntArray();
++
++    // Short-lived lockscreen switch/unlock state
++    @GuardedBy("mLock")
++    private int mPendingUnlockUserId = UserHandle.USER_NULL;
++    @GuardedBy("mLock")
++    private long mPendingUnlockExpiryMs = 0L;
++    @GuardedBy("mLock")
++    private long mSwitchInProgressExpiryMs = 0L;
++
++    private final Runnable mAutoLockRunnable = this::performAutoLockCe;
++
++    public SecondSpaceManagerService(Context context) {
++        mContext = context;
++        mHandler = new Handler(IoThread.getHandler().getLooper());
++        File systemDir = new File(Environment.getDataDirectory(), "system");
++        mStateFile = new AtomicFile(new File(systemDir, STATE_FILE_NAME));
++        synchronized (mLock) {
++            loadStateLocked();
++        }
++    }
++
++    public static final class Lifecycle extends SystemService {
++        private final SecondSpaceManagerService mService;
++
++        public Lifecycle(Context context) {
++            super(context);
++            mService = new SecondSpaceManagerService(context);
++        }
++
++        @Override
++        public void onStart() {
++            publishBinderService(SecondSpaceManager.SERVICE_NAME, mService);
++            LocalServices.addService(SecondSpaceManagerInternal.class, mService.mInternal);
++        }
++
++        @Override
++        public void onBootPhase(int phase) {
++            if (phase == PHASE_SYSTEM_SERVICES_READY) {
++                mService.onSystemServicesReady();
++            } else if (phase == PHASE_BOOT_COMPLETED) {
++                mService.onBootCompleted();
++            }
++        }
++    }
++
++    private void onSystemServicesReady() {
++        UserManagerInternal umi = LocalServices.getService(UserManagerInternal.class);
++        synchronized (mLock) {
++            if (mSecondUserId != UserHandle.USER_NULL && umi != null && !umi.exists(mSecondUserId)) {
++                Slog.w(TAG, "Persisted second space user " + mSecondUserId + " no longer exists; resetting");
++                resetStateLocked();
++            }
++        }
++    }
++
++    private void onBootCompleted() {
++        try {
++            ActivityManager.getService().registerUserSwitchObserver(
++                    new UserSwitchObserver() {
++                        @Override
++                        public void onUserSwitchComplete(int newUserId) {
++                            handleUserSwitched(newUserId);
++                        }
++                    }, TAG);
++        } catch (RemoteException e) {
++            Slog.e(TAG, "Failed to register UserSwitchObserver", e);
++        }
++
++        IntentFilter filter = new IntentFilter(Intent.ACTION_SCREEN_OFF);
++        mContext.registerReceiverAsUser(new BroadcastReceiver() {
++            @Override
++            public void onReceive(Context context, Intent intent) {
++                if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) {
++                    handleScreenOff();
++                }
++            }
++        }, UserHandle.ALL, filter, null, mHandler);
++    }
++
++    private void handleUserSwitched(int newUserId) {
++        final int secondId;
++        final int autoLock;
++        synchronized (mLock) {
++            secondId = mSecondUserId;
++            autoLock = mAutoLockMode;
++            // Clear switch-in-progress guard shortly after switch completes
++            mSwitchInProgressExpiryMs = 0L;
++        }
++        if (secondId == UserHandle.USER_NULL) return;
++
++        mHandler.removeCallbacks(mAutoLockRunnable);
++        if (newUserId == secondId) {
++            return;
++        }
++        // User left Second Space -> apply background CE lock policy
++        if (autoLock == SecondSpaceManager.AUTO_LOCK_IMMEDIATE) {
++            mHandler.postDelayed(mAutoLockRunnable, AUTO_LOCK_IMMEDIATE_DELAY_MS);
++        } else if (autoLock == SecondSpaceManager.AUTO_LOCK_5_MIN) {
++            mHandler.postDelayed(mAutoLockRunnable, AUTO_LOCK_5_MIN_MS);
++        }
++    }
++
++    private void handleScreenOff() {
++        final int secondId;
++        final int autoLock;
++        synchronized (mLock) {
++            secondId = mSecondUserId;
++            autoLock = mAutoLockMode;
++        }
++        if (secondId == UserHandle.USER_NULL) return;
++        if (autoLock == SecondSpaceManager.AUTO_LOCK_IMMEDIATE) {
++            int currentUser = ActivityManager.getCurrentUser();
++            if (currentUser != secondId) {
++                mHandler.removeCallbacks(mAutoLockRunnable);
++                mHandler.post(mAutoLockRunnable);
++            }
++        }
++    }
++
++    private void performAutoLockCe() {
++        final int secondId;
++        synchronized (mLock) {
++            secondId = mSecondUserId;
++        }
++        if (secondId == UserHandle.USER_NULL) return;
++        if (ActivityManager.getCurrentUser() == secondId) {
++            return;
++        }
++        Slog.i(TAG, "Auto-locking Second Space CE storage (user " + secondId + ")");
++        stopSecondUserAndEvictCe(secondId);
++    }
++
++    private boolean stopSecondUserAndEvictCe(int userId) {
++        final CountDownLatch latch = new CountDownLatch(1);
++        try {
++            int rc = ActivityManager.getService().stopUserWithCallback(
++                    userId,
++                    new IStopUserCallback.Stub() {
++                        @Override
++                        public void userStopped(int u) {
++                            latch.countDown();
++                        }
++
++                        @Override
++                        public void userStopAborted(int u) {
++                            latch.countDown();
++                        }
++                    });
++            if (rc == ActivityManager.USER_OP_SUCCESS) {
++                latch.await(5, TimeUnit.SECONDS);
++            }
++            return true;
++        } catch (Exception e) {
++            Slog.e(TAG, "stopSecondUserAndEvictCe failed for user " + userId, e);
++            return false;
++        }
++    }
++
++    private void enforceManagePermission(String op) {
++        if (Binder.getCallingUid() == Process.SYSTEM_UID) return;
++        mContext.enforceCallingOrSelfPermission(
++                Manifest.permission.MANAGE_USERS, "SecondSpace." + op + " requires MANAGE_USERS");
++    }
++
++    private void enforceKeyguardOrManagePermission(String op) {
++        int uid = Binder.getCallingUid();
++        if (uid == Process.SYSTEM_UID) return;
++        if (mContext.checkCallingPermission(Manifest.permission.CONTROL_KEYGUARD)
++                == PackageManager.PERMISSION_GRANTED) return;
++        if (mContext.checkCallingPermission(Manifest.permission.MANAGE_USERS)
++                == PackageManager.PERMISSION_GRANTED) return;
++        throw new SecurityException("SecondSpace." + op + " requires CONTROL_KEYGUARD or MANAGE_USERS");
++    }
++
++    // ==================== Binder API ====================
++
++    @Override
++    public boolean hasSecondSpace() {
++        synchronized (mLock) {
++            return mSecondUserId != UserHandle.USER_NULL;
++        }
++    }
++
++    @Override
++    public int getSecondSpaceUserId() {
++        enforceKeyguardOrManagePermission("getSecondSpaceUserId");
++        synchronized (mLock) {
++            return mSecondUserId;
++        }
++    }
++
++    @Override
++    public boolean isSecondSpaceUser(int userId) {
++        synchronized (mLock) {
++            return mSecondUserId != UserHandle.USER_NULL && mSecondUserId == userId;
++        }
++    }
++
++    @Override
++    public boolean isInSecondSpace() {
++        int current = ActivityManager.getCurrentUser();
++        synchronized (mLock) {
++            return mSecondUserId != UserHandle.USER_NULL && current == mSecondUserId;
++        }
++    }
++
++    @Override
++    public boolean shouldShowSettingsEntry() {
++        final int callingUser = UserHandle.getCallingUserId();
++        synchronized (mLock) {
++            // Inside Second Space itself: ALWAYS visible so user can manage/unhide/delete
++            if (mSecondUserId != UserHandle.USER_NULL && callingUser == mSecondUserId) {
++                return true;
++            }
++            // In Main Space (User 0): visible before creation, or after creation if not hidden
++            if (callingUser == UserHandle.USER_SYSTEM) {
++                if (mSecondUserId == UserHandle.USER_NULL) {
++                    return true;
++                }
++                return !mHideMainEntry;
++            }
++            return false;
++        }
++    }
++
++    @Override
++    public int createSecondSpace(String name) {
++        enforceManagePermission("createSecondSpace");
++        final long token = Binder.clearCallingIdentity();
++        try {
++            synchronized (mLock) {
++                if (mSecondUserId != UserHandle.USER_NULL) {
++                    return mSecondUserId;
++                }
++            }
++            UserManagerInternal umi = LocalServices.getService(UserManagerInternal.class);
++            if (umi == null) {
++                Slog.e(TAG, "UserManagerInternal unavailable");
++                return UserHandle.USER_NULL;
++            }
++            String userName = (name == null || name.trim().isEmpty()) ? "Second space" : name.trim();
++            UserInfo info = umi.createUserEvenWhenDisallowed(
++                    userName,
++                    UserManager.USER_TYPE_FULL_SECONDARY,
++                    0 /* flags */,
++                    new String[] { "org.lineageos.setupwizard", "com.google.android.setupwizard" },
++                    null /* token */);
++            if (info == null) {
++                Slog.e(TAG, "createUserEvenWhenDisallowed returned null");
++                return UserHandle.USER_NULL;
++            }
++
++            // Skip redundant Google OOBE wizard in Second Space so Play Store & Fcitx5 are ready immediately
++            try {
++                Settings.Secure.putIntForUser(
++                        mContext.getContentResolver(),
++                        Settings.Secure.USER_SETUP_COMPLETE,
++                        1,
++                        info.id);
++                // Ensure ADB / USB debugging stays disabled by default in Second Space
++                Settings.Secure.putIntForUser(
++                        mContext.getContentResolver(),
++                        Settings.Secure.INSTALL_NON_MARKET_APPS,
++                        1,
++                        info.id);
++            } catch (Exception e) {
++                Slog.w(TAG, "Failed to pre-mark USER_SETUP_COMPLETE for user " + info.id, e);
++            }
++
++            synchronized (mLock) {
++                mSecondUserId = info.id;
++                mHideMainEntry = false;
++                mAutoLockMode = SecondSpaceManager.AUTO_LOCK_NEVER;
++                mMainTriggerFingers.clear();
++                mSecondTriggerFingers.clear();
++                saveStateLocked();
++            }
++            Slog.i(TAG, "Created Second Space userId=" + info.id);
++            return info.id;
++        } catch (Exception e) {
++            Slog.e(TAG, "createSecondSpace failed", e);
++            return UserHandle.USER_NULL;
++        } finally {
++            Binder.restoreCallingIdentity(token);
++        }
++    }
++
++    @Override
++    public boolean switchSpaceSilent(int targetUserId) {
++        enforceKeyguardOrManagePermission("switchSpaceSilent");
++        final long token = Binder.clearCallingIdentity();
++        try {
++            synchronized (mLock) {
++                if (mSecondUserId == UserHandle.USER_NULL) return false;
++                if (targetUserId != UserHandle.USER_SYSTEM && targetUserId != mSecondUserId) {
++                    return false;
++                }
++                mSwitchInProgressExpiryMs = SystemClock.uptimeMillis() + PENDING_UNLOCK_TIMEOUT_MS;
++            }
++            return ActivityManager.getService().switchUser(targetUserId);
++        } catch (RemoteException e) {
++            Slog.e(TAG, "switchSpaceSilent failed", e);
++            return false;
++        } finally {
++            Binder.restoreCallingIdentity(token);
++        }
++    }
++
++    @Override
++    public boolean deleteSecondSpace() {
++        enforceManagePermission("deleteSecondSpace");
++        final long token = Binder.clearCallingIdentity();
++        try {
++            final int targetId;
++            final List<Integer> mainTriggers = new ArrayList<>();
++            synchronized (mLock) {
++                if (mSecondUserId == UserHandle.USER_NULL) {
++                    return true;
++                }
++                targetId = mSecondUserId;
++                for (int i = 0; i < mMainTriggerFingers.size(); i++) {
++                    mainTriggers.add(mMainTriggerFingers.keyAt(i));
++                }
++            }
++            mHandler.removeCallbacks(mAutoLockRunnable);
++
++            // Step 1: If currently inside Second Space, silently switch back to User 0 first
++            if (ActivityManager.getCurrentUser() == targetId) {
++                synchronized (mLock) {
++                    mSwitchInProgressExpiryMs = SystemClock.uptimeMillis() + PENDING_UNLOCK_TIMEOUT_MS;
++                }
++                ActivityManager.getService().switchUser(UserHandle.USER_SYSTEM);
++                long deadline = SystemClock.uptimeMillis() + 10_000L;
++                while (ActivityManager.getCurrentUser() != UserHandle.USER_SYSTEM
++                        && SystemClock.uptimeMillis() < deadline) {
++                    SystemClock.sleep(150);
++                }
++            }
++
++            // Step 2: Stop Second Space user and evict FBE CE key
++            stopSecondUserAndEvictCe(targetId);
++
++            // Step 3: Remove all hidden trigger fingerprints registered in User 0's TEE group
++            // so zero ghost fingerprints ever remain in Main Space!
++            if (!mainTriggers.isEmpty()) {
++                removeFingerprintsSync(UserHandle.USER_SYSTEM, mainTriggers);
++            }
++
++            // Step 4: Atomically destroy Second Space user & all FBE keys/directories
++            UserManagerInternal umi = LocalServices.getService(UserManagerInternal.class);
++            boolean removed = umi != null && umi.removeUserEvenWhenDisallowed(targetId);
++            if (!removed && umi != null && !umi.exists(targetId)) {
++                removed = true;
++            }
++
++            // Step 5: Clear persisted state (restores Main Space Settings entry)
++            synchronized (mLock) {
++                resetStateLocked();
++            }
++            Slog.i(TAG, "Deleted Second Space userId=" + targetId + " removed=" + removed);
++            return removed;
++        } catch (Exception e) {
++            Slog.e(TAG, "deleteSecondSpace failed", e);
++            return false;
++        } finally {
++            Binder.restoreCallingIdentity(token);
++        }
++    }
++
++    private void removeFingerprintsSync(int userId, List<Integer> fingerIds) {
++        IBinder fpBinder = ServiceManager.getService(Context.FINGERPRINT_SERVICE);
++        if (fpBinder == null) return;
++        IFingerprintService fpService = IFingerprintService.Stub.asInterface(fpBinder);
++        Binder token = new Binder();
++        for (int fid : fingerIds) {
++            CountDownLatch latch = new CountDownLatch(1);
++            try {
++                fpService.remove(token, fid, userId, new IFingerprintServiceReceiver.Stub() {
++                    @Override public void onEnrollResult(Fingerprint fp, int remaining) {}
++                    @Override public void onAcquired(int acquiredInfo, int vendorCode) {}
++                    @Override public void onAuthenticationSucceeded(Fingerprint fp, int uid, boolean isStrong) {}
++                    @Override public void onFingerprintDetected(int sensorId, int uid, boolean isStrong) {}
++                    @Override public void onAuthenticationFailed() {}
++                    @Override public void onError(int error, int vendorCode) { latch.countDown(); }
++                    @Override public void onRemoved(Fingerprint fp, int remaining) {
++                        if (remaining == 0) latch.countDown();
++                    }
++                    @Override public void onChallengeGenerated(int sensorId, int uid, long challenge) {}
++                    @Override public void onUdfpsPointerDown(int sensorId) {}
++                    @Override public void onUdfpsPointerUp(int sensorId) {}
++                    @Override public void onUdfpsOverlayShown() {}
++                }, "android");
++                latch.await(3, TimeUnit.SECONDS);
++            } catch (Exception e) {
++                Slog.w(TAG, "Failed to remove trigger fingerprint " + fid + " for user " + userId, e);
++            }
++        }
++    }
++
++    @Override
++    public boolean lockSecondSpaceNow() {
++        enforceManagePermission("lockSecondSpaceNow");
++        final long token = Binder.clearCallingIdentity();
++        try {
++            final int secondId;
++            synchronized (mLock) {
++                secondId = mSecondUserId;
++            }
++            if (secondId == UserHandle.USER_NULL) return false;
++            mHandler.removeCallbacks(mAutoLockRunnable);
++
++            if (ActivityManager.getCurrentUser() == secondId) {
++                synchronized (mLock) {
++                    mSwitchInProgressExpiryMs = SystemClock.uptimeMillis() + PENDING_UNLOCK_TIMEOUT_MS;
++                }
++                ActivityManager.getService().switchUser(UserHandle.USER_SYSTEM);
++                long deadline = SystemClock.uptimeMillis() + 8_000L;
++                while (ActivityManager.getCurrentUser() != UserHandle.USER_SYSTEM
++                        && SystemClock.uptimeMillis() < deadline) {
++                    SystemClock.sleep(150);
++                }
++            }
++            return stopSecondUserAndEvictCe(secondId);
++        } catch (Exception e) {
++            Slog.e(TAG, "lockSecondSpaceNow failed", e);
++            return false;
++        } finally {
++            Binder.restoreCallingIdentity(token);
++        }
++    }
++
++    @Override
++    public boolean isHideMainEntryEnabled() {
++        synchronized (mLock) {
++            return mHideMainEntry;
++        }
++    }
++
++    @Override
++    public void setHideMainEntryEnabled(boolean hide) {
++        enforceManagePermission("setHideMainEntryEnabled");
++        synchronized (mLock) {
++            if (mSecondUserId == UserHandle.USER_NULL && hide) {
++                return;
++            }
++            mHideMainEntry = hide;
++            saveStateLocked();
++        }
++    }
++
++    @Override
++    public int getAutoLockMode() {
++        synchronized (mLock) {
++            return mAutoLockMode;
++        }
++    }
++
++    @Override
++    public void setAutoLockMode(int mode) {
++        enforceManagePermission("setAutoLockMode");
++        if (mode < SecondSpaceManager.AUTO_LOCK_NEVER || mode > SecondSpaceManager.AUTO_LOCK_IMMEDIATE) {
++            return;
++        }
++        synchronized (mLock) {
++            mAutoLockMode = mode;
++            saveStateLocked();
++        }
++    }
++
++    @Override
++    public void registerTriggerFinger(int ownerUserId, int fingerId, int targetSpaceUserId) {
++        enforceManagePermission("registerTriggerFinger");
++        if (fingerId == 0) return;
++        synchronized (mLock) {
++            if (mSecondUserId == UserHandle.USER_NULL) return;
++            if (ownerUserId == UserHandle.USER_SYSTEM && targetSpaceUserId == mSecondUserId) {
++                mMainTriggerFingers.put(fingerId, targetSpaceUserId);
++            } else if (ownerUserId == mSecondUserId && targetSpaceUserId == UserHandle.USER_SYSTEM) {
++                mSecondTriggerFingers.put(fingerId, targetSpaceUserId);
++            } else {
++                return;
++            }
++            saveStateLocked();
++        }
++        Slog.i(TAG, "Registered trigger finger owner=" + ownerUserId
++                + " fid=" + fingerId + " -> target=" + targetSpaceUserId);
++    }
++
++    @Override
++    public void unregisterTriggerFinger(int ownerUserId, int fingerId) {
++        enforceManagePermission("unregisterTriggerFinger");
++        synchronized (mLock) {
++            if (ownerUserId == UserHandle.USER_SYSTEM) {
++                mMainTriggerFingers.delete(fingerId);
++            } else if (ownerUserId == mSecondUserId) {
++                mSecondTriggerFingers.delete(fingerId);
++            }
++            saveStateLocked();
++        }
++    }
++
++    @Override
++    public int[] getTriggerFingerIds(int ownerUserId) {
++        enforceKeyguardOrManagePermission("getTriggerFingerIds");
++        synchronized (mLock) {
++            SparseIntArray map = getTriggerMapLocked(ownerUserId);
++            if (map == null) return new int[0];
++            int[] out = new int[map.size()];
++            for (int i = 0; i < map.size(); i++) {
++                out[i] = map.keyAt(i);
++            }
++            return out;
++        }
++    }
++
++    @Override
++    public boolean isSpaceSwitchInProgress() {
++        synchronized (mLock) {
++            return SystemClock.uptimeMillis() < mSwitchInProgressExpiryMs;
++        }
++    }
++
++    @Override
++    public boolean consumePendingUnlock(int targetUserId) {
++        enforceKeyguardOrManagePermission("consumePendingUnlock");
++        synchronized (mLock) {
++            if (mPendingUnlockUserId == targetUserId
++                    && SystemClock.uptimeMillis() < mPendingUnlockExpiryMs) {
++                mPendingUnlockUserId = UserHandle.USER_NULL;
++                mPendingUnlockExpiryMs = 0L;
++                mSwitchInProgressExpiryMs = 0L;
++                return true;
++            }
++            return false;
++        }
++    }
++
++    @Override
++    public boolean installExistingPackageInSecondSpace(String packageName) {
++        enforceManagePermission("installExistingPackageInSecondSpace");
++        if (packageName == null || packageName.isEmpty()) return false;
++        final int secondId;
++        synchronized (mLock) {
++            secondId = mSecondUserId;
++        }
++        if (secondId == UserHandle.USER_NULL) return false;
++        final long token = Binder.clearCallingIdentity();
++        try {
++            int res = mContext.getPackageManager().installExistingPackageAsUser(packageName, secondId);
++            return res == PackageManager.INSTALL_SUCCEEDED;
++        } catch (Exception e) {
++            Slog.e(TAG, "installExistingPackageInSecondSpace failed for " + packageName, e);
++            return false;
++        } finally {
++            Binder.restoreCallingIdentity(token);
++        }
++    }
++
++    // ==================== Internal Interface ====================
++
++    private final SecondSpaceManagerInternal mInternal = new SecondSpaceManagerInternal() {
++        @Override
++        public boolean hasSecondSpace() {
++            synchronized (mLock) {
++                return mSecondUserId != UserHandle.USER_NULL;
++            }
++        }
++
++        @Override
++        public int getSecondSpaceUserId() {
++            synchronized (mLock) {
++                return mSecondUserId;
++            }
++        }
++
++        @Override
++        public boolean isSecondSpaceUser(int userId) {
++            synchronized (mLock) {
++                return mSecondUserId != UserHandle.USER_NULL && mSecondUserId == userId;
++            }
++        }
++
++        @Override
++        public int getAlternateSpaceUserId(int currentUserId) {
++            synchronized (mLock) {
++                if (mSecondUserId == UserHandle.USER_NULL) return UserHandle.USER_NULL;
++                if (currentUserId == UserHandle.USER_SYSTEM) return mSecondUserId;
++                if (currentUserId == mSecondUserId) return UserHandle.USER_SYSTEM;
++                return UserHandle.USER_NULL;
++            }
++        }
++
++        @Override
++        public boolean isSecondSpaceSwitch(int fromUserId, int toUserId) {
++            synchronized (mLock) {
++                if (mSecondUserId == UserHandle.USER_NULL) return false;
++                return (fromUserId == mSecondUserId || toUserId == mSecondUserId);
++            }
++        }
++
++        @Override
++        public int getSwitchTargetForFinger(int ownerUserId, int fingerId) {
++            synchronized (mLock) {
++                SparseIntArray map = getTriggerMapLocked(ownerUserId);
++                if (map == null) return UserHandle.USER_NULL;
++                return map.get(fingerId, UserHandle.USER_NULL);
++            }
++        }
++
++        @Override
++        public boolean isHiddenTriggerFinger(int ownerUserId, int fingerId) {
++            return getSwitchTargetForFinger(ownerUserId, fingerId) != UserHandle.USER_NULL;
++        }
++
++        @Override
++        public boolean requestSpaceSwitchAndUnlock(int targetUserId) {
++            final long now = SystemClock.uptimeMillis();
++            synchronized (mLock) {
++                if (mSecondUserId == UserHandle.USER_NULL) return false;
++                if (targetUserId != UserHandle.USER_SYSTEM && targetUserId != mSecondUserId) {
++                    return false;
++                }
++                mPendingUnlockUserId = targetUserId;
++                mPendingUnlockExpiryMs = now + PENDING_UNLOCK_TIMEOUT_MS;
++                mSwitchInProgressExpiryMs = now + PENDING_UNLOCK_TIMEOUT_MS;
++            }
++            mHandler.post(() -> {
++                final long token = Binder.clearCallingIdentity();
++                try {
++                    PowerManager pm = mContext.getSystemService(PowerManager.class);
++                    if (pm != null && !pm.isInteractive()) {
++                        pm.wakeUp(SystemClock.uptimeMillis(),
++                                PowerManager.WAKE_REASON_BIOMETRIC, "SecondSpaceUnlock");
++                    }
++                    Slog.i(TAG, "Initiating silent keyguard space switch to user " + targetUserId);
++                    ActivityManager.getService().switchUser(targetUserId);
++                } catch (RemoteException e) {
++                    Slog.e(TAG, "requestSpaceSwitchAndUnlock switchUser failed", e);
++                } finally {
++                    Binder.restoreCallingIdentity(token);
++                }
++            });
++            return true;
++        }
++    };
++
++    @GuardedBy("mLock")
++    @Nullable
++    private SparseIntArray getTriggerMapLocked(int ownerUserId) {
++        if (mSecondUserId == UserHandle.USER_NULL) return null;
++        if (ownerUserId == UserHandle.USER_SYSTEM) return mMainTriggerFingers;
++        if (ownerUserId == mSecondUserId) return mSecondTriggerFingers;
++        return null;
++    }
++
++    // ==================== Persistence ====================
++
++    @GuardedBy("mLock")
++    private void resetStateLocked() {
++        mSecondUserId = UserHandle.USER_NULL;
++        mHideMainEntry = false;
++        mAutoLockMode = SecondSpaceManager.AUTO_LOCK_NEVER;
++        mMainTriggerFingers.clear();
++        mSecondTriggerFingers.clear();
++        mPendingUnlockUserId = UserHandle.USER_NULL;
++        mPendingUnlockExpiryMs = 0L;
++        mSwitchInProgressExpiryMs = 0L;
++        saveStateLocked();
++    }
++
++    @GuardedBy("mLock")
++    private void loadStateLocked() {
++        if (!mStateFile.exists()) return;
++        try (FileInputStream fis = mStateFile.openRead()) {
++            TypedXmlPullParser parser = Xml.resolvePullParser(fis);
++            int type;
++            while ((type = parser.next()) != XmlPullParser.END_DOCUMENT) {
++                if (type != XmlPullParser.START_TAG) continue;
++                String name = parser.getName();
++                if (TAG_ROOT.equals(name)) {
++                    mSecondUserId = parser.getAttributeInt(null, ATTR_USER_ID, UserHandle.USER_NULL);
++                    mHideMainEntry = parser.getAttributeBoolean(null, ATTR_HIDE_MAIN_ENTRY, false);
++                    mAutoLockMode = parser.getAttributeInt(null, ATTR_AUTO_LOCK_MODE,
++                            SecondSpaceManager.AUTO_LOCK_NEVER);
++                } else if (TAG_FINGER.equals(name)) {
++                    int owner = parser.getAttributeInt(null, ATTR_OWNER_USER, UserHandle.USER_NULL);
++                    int fid = parser.getAttributeInt(null, ATTR_FINGER_ID, 0);
++                    int target = parser.getAttributeInt(null, ATTR_TARGET_USER, UserHandle.USER_NULL);
++                    if (fid != 0 && target != UserHandle.USER_NULL) {
++                        if (owner == UserHandle.USER_SYSTEM) {
++                            mMainTriggerFingers.put(fid, target);
++                        } else if (owner == mSecondUserId) {
++                            mSecondTriggerFingers.put(fid, target);
++                        }
++                    }
++                }
++            }
++            Slog.i(TAG, "Loaded state: secondUserId=" + mSecondUserId
++                    + " hideMainEntry=" + mHideMainEntry
++                    + " autoLockMode=" + mAutoLockMode
++                    + " mainTriggers=" + mMainTriggerFingers.size()
++                    + " secondTriggers=" + mSecondTriggerFingers.size());
++        } catch (Exception e) {
++            Slog.e(TAG, "Failed to load second_space.xml", e);
++        }
++    }
++
++    @GuardedBy("mLock")
++    private void saveStateLocked() {
++        FileOutputStream fos = null;
++        try {
++            fos = mStateFile.startWrite();
++            TypedXmlSerializer out = Xml.resolveSerializer(fos);
++            out.startDocument(null, true);
++            out.startTag(null, TAG_ROOT);
++            out.attributeInt(null, ATTR_USER_ID, mSecondUserId);
++            out.attributeBoolean(null, ATTR_HIDE_MAIN_ENTRY, mHideMainEntry);
++            out.attributeInt(null, ATTR_AUTO_LOCK_MODE, mAutoLockMode);
++
++            for (int i = 0; i < mMainTriggerFingers.size(); i++) {
++                out.startTag(null, TAG_FINGER);
++                out.attributeInt(null, ATTR_OWNER_USER, UserHandle.USER_SYSTEM);
++                out.attributeInt(null, ATTR_FINGER_ID, mMainTriggerFingers.keyAt(i));
++                out.attributeInt(null, ATTR_TARGET_USER, mMainTriggerFingers.valueAt(i));
++                out.endTag(null, TAG_FINGER);
++            }
++            for (int i = 0; i < mSecondTriggerFingers.size(); i++) {
++                out.startTag(null, TAG_FINGER);
++                out.attributeInt(null, ATTR_OWNER_USER, mSecondUserId);
++                out.attributeInt(null, ATTR_FINGER_ID, mSecondTriggerFingers.keyAt(i));
++                out.attributeInt(null, ATTR_TARGET_USER, mSecondTriggerFingers.valueAt(i));
++                out.endTag(null, TAG_FINGER);
++            }
++
++            out.endTag(null, TAG_ROOT);
++            out.endDocument();
++            mStateFile.finishWrite(fos);
++            FileUtils.setPermissions(
++                    mStateFile.getBaseFile().getPath(), 0600, Process.SYSTEM_UID, Process.SYSTEM_UID);
++        } catch (Exception e) {
++            Slog.e(TAG, "Failed to save second_space.xml", e);
++            if (fos != null) mStateFile.failWrite(fos);
++        }
++    }
++
++    // ==================== Shell & Dump ====================
++
++    @Override
++    protected void dump(FileDescriptor fd, PrintWriter pw, String[] args) {
++        if (mContext.checkCallingOrSelfPermission(Manifest.permission.DUMP)
++                != PackageManager.PERMISSION_GRANTED) {
++            pw.println("Permission Denial");
++            return;
++        }
++        synchronized (mLock) {
++            pw.println("MindOne Second Space State:");
++            pw.println("  secondUserId=" + mSecondUserId);
++            pw.println("  currentUser=" + ActivityManager.getCurrentUser());
++            pw.println("  hideMainEntry=" + mHideMainEntry);
++            pw.println("  autoLockMode=" + mAutoLockMode);
++            pw.println("  mainTriggerFingers=" + mMainTriggerFingers);
++            pw.println("  secondTriggerFingers=" + mSecondTriggerFingers);
++        }
++    }
++
++    @Override
++    public void onShellCommand(FileDescriptor in, FileDescriptor out, FileDescriptor err,
++            String[] args, ShellCallback callback, ResultReceiver resultReceiver) {
++        new Shell().exec(this, in, out, err, args, callback, resultReceiver);
++    }
++
++    private final class Shell extends ShellCommand {
++        @Override
++        public int onCommand(String cmd) {
++            if (cmd == null) return handleDefaultCommands(cmd);
++            PrintWriter pw = getOutPrintWriter();
++            switch (cmd) {
++                case "status":
++                    synchronized (mLock) {
++                        pw.println("secondUserId=" + mSecondUserId);
++                        pw.println("currentUser=" + ActivityManager.getCurrentUser());
++                        pw.println("hideMainEntry=" + mHideMainEntry);
++                        pw.println("autoLockMode=" + mAutoLockMode);
++                        pw.println("mainTriggers=" + mMainTriggerFingers.size());
++                        pw.println("secondTriggers=" + mSecondTriggerFingers.size());
++                    }
++                    return 0;
++                case "unhide":
++                    setHideMainEntryEnabled(false);
++                    pw.println("Main entry unhidden");
++                    return 0;
++                case "lock":
++                    pw.println("lockSecondSpaceNow=" + lockSecondSpaceNow());
++                    return 0;
++                case "delete":
++                    pw.println("deleteSecondSpace=" + deleteSecondSpace());
++                    return 0;
++                default:
++                    return handleDefaultCommands(cmd);
++            }
++        }
++
++        @Override
++        public void onHelp() {
++            PrintWriter pw = getOutPrintWriter();
++            pw.println("Second Space commands: status | unhide | lock | delete");
++        }
++    }
++}
+diff --git a/services/java/com/android/server/SystemServer.java b/services/java/com/android/server/SystemServer.java
+index 4bb406fc598d..25a599503632 100644
+--- a/services/java/com/android/server/SystemServer.java
++++ b/services/java/com/android/server/SystemServer.java
+@@ -2051,6 +2051,15 @@ public final class SystemServer implements Dumpable {
+             }
+             t.traceEnd();
+ 
++            t.traceBegin("StartSecondSpaceManagerService");
++            try {
++                mSystemServiceManager.startService(
++                        com.android.server.secondspace.SecondSpaceManagerService.Lifecycle.class);
++            } catch (Throwable e) {
++                reportWtf("starting SecondSpaceManagerService", e);
++            }
++            t.traceEnd();
++
+             final boolean hasPdb = !SystemProperties.get(PERSISTENT_DATA_BLOCK_PROP).equals("");
+             if (hasPdb) {
+                 t.traceBegin("StartPersistentDataBlock");
+-- 
+2.43.0
+

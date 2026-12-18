@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Second space</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_verify">Verify</string>
+    <string name="action_go_settings">Open Settings</string>
+
+    <string name="intro_title">Enable Second space</string>
+    <string name="intro_body">Create a completely isolated encrypted space (separate FBE encryption keys, independent home screen, photos, apps, Fcitx5 dictionary, and built-in Play Store).
+
+• Enter Second space PIN or touch bound fingerprint directly on lock screen
+• Cross-space notifications, storage usage, and trigger fingerprints stay invisible in Main space
+• Optionally hide the Main space entry and manage or delete exclusively from inside Second space</string>
+    <string name="btn_create_space">Create Second space</string>
+
+    <string name="need_main_lock_title">Set Main space screen lock first</string>
+    <string name="need_main_lock_msg">Second space requires a PIN or password on Main space to securely separate both encrypted spaces.</string>
+    <string name="verify_main_title">Verify Main space lock</string>
+    <string name="verify_main_msg">Enter your current Main space PIN/password to continue:</string>
+
+    <string name="set_second_pin_title">Set Second space PIN</string>
+    <string name="hint_second_pin">Second space PIN (4–16 digits, must differ from Main)</string>
+    <string name="hint_second_pin_confirm">Re-enter Second space PIN</string>
+    <string name="btn_create_confirm">Create</string>
+    <string name="err_pin_length">Second space PIN must be 4–16 digits</string>
+    <string name="err_pin_mismatch">PINs do not match</string>
+    <string name="err_pin_same_as_main">Second space PIN cannot be identical to Main space PIN</string>
+    <string name="working_creating">Creating encrypted Second space…</string>
+    <string name="err_create_failed">Failed to create Second space; check system logs</string>
+    <string name="err_create_exception">Creation error: %1$s</string>
+
+    <string name="created_title">Second space created</string>
+    <string name="created_msg">Your independent encrypted space (with Play Store &amp; Fcitx5) is ready!
+Inside Second space, open Settings → Second space to bind fingerprints, hide Main entry, or clone apps.</string>
+    <string name="btn_enter_now">Enter Second space</string>
+    <string name="btn_later">Later</string>
+
+    <string name="status_in_second">Current space: Second space</string>
+    <string name="status_in_main">Current space: Main space</string>
+    <string name="status_body">Encryption: Independent FBE active (User %1$d)
+Switch-to-Second trigger fingerprints: %2$d
+Switch-to-Main trigger fingerprints: %3$d</string>
+    <string name="btn_switch_to_main">Switch silently to Main space</string>
+    <string name="btn_switch_to_second">Switch silently to Second space</string>
+
+    <string name="fp_card_title">Dual-pool fingerprint switching</string>
+    <string name="fp_card_body">• Trigger fingerprints switch spaces silently on lock screen only — hard-blocked in all apps/payments and hidden from Fingerprint settings.
+• After a cold reboot (BFU), Second space PIN is still required once to decrypt FBE storage.</string>
+    <string name="btn_bind_to_second">Bind "Switch to Second space" fingerprint</string>
+    <string name="btn_bind_to_main">Bind "Switch to Main space" fingerprint</string>
+    <string name="btn_second_native_fp">Manage Second space native fingerprints (for apps/payments)</string>
+    <string name="btn_clear_trigger_fp">Clear all switch trigger fingerprints</string>
+    <string name="title_bind_to_second">Bind "Switch to Second" fingerprint</string>
+    <string name="title_bind_to_main">Bind "Switch to Main" fingerprint</string>
+    <string name="err_no_fp_hw">Fingerprint sensor not detected</string>
+    <string name="who_main">Main space</string>
+    <string name="who_second">Second space</string>
+    <string name="verify_fp_enroll_msg">Verify %1$s lock screen credential to authorize TEE enrollment:</string>
+    <string name="err_hat_failed">Failed to obtain hardware auth token, please retry</string>
+    <string name="fp_enroll_prompt">Repeatedly touch and lift the side fingerprint sensor…</string>
+    <string name="fp_enroll_remaining">Keep touching and lifting (%1$d remaining)</string>
+    <string name="fp_enroll_finishing">Enrollment complete, registering hidden route…</string>
+    <string name="fp_enroll_aborted">Enrollment aborted: %1$s</string>
+    <string name="fp_enroll_success">Bound! Hidden from settings and restricted to lock screen switching</string>
+    <string name="fp_enroll_no_id">Could not detect new fingerprint ID, please retry</string>
+    <string name="clear_fp_title">Clear all switch trigger fingerprints?</string>
+    <string name="clear_fp_msg">Removes hidden switch trigger templates from both spaces without affecting regular unlock fingerprints.</string>
+    <string name="btn_confirm_clear">Clear</string>
+    <string name="toast_cleared_fp">All switch trigger fingerprints cleared</string>
+
+    <string name="privacy_card_title">Stealth &amp; CE lock policy</string>
+    <string name="hide_entry_title">Hide Main space Settings entry</string>
+    <string name="hide_entry_desc">Completely removes "Second space" from Main space Settings and Search. Always remains accessible inside Second space Settings for managing or deleting.</string>
+    <string name="toast_entry_hidden">Main space entry hidden (manage or delete from inside Second space)</string>
+    <string name="toast_entry_shown">Main space "Second space" entry restored</string>
+    <string name="autolock_label">Background policy when leaving Second space:</string>
+    <string name="autolock_never">Fluid mode (default): keep CE unlocked for instant fingerprint switch</string>
+    <string name="autolock_5min">Auto-lock CE after 5 minutes of leaving Second space</string>
+    <string name="autolock_immediate">Strict privacy: stop &amp; evict CE key immediately on leave / screen off</string>
+    <string name="toast_autolock_updated">Background lock policy updated</string>
+    <string name="btn_lock_now">Stop Second space &amp; evict CE key now</string>
+    <string name="working_locking">Stopping Second space and evicting CE key…</string>
+    <string name="toast_locked_ok">Second space CE key evicted; PIN required on next entry</string>
+    <string name="toast_locked_fail">Failed to lock Second space</string>
+
+    <string name="migrate_card_title">Controlled app &amp; file transfer</string>
+    <string name="migrate_card_body">No automatic sync. Only copies files or clones apps you explicitly choose.</string>
+    <string name="btn_clone_apps">Clone apps from Main space to Second space (isolated data)</string>
+    <string name="btn_export_file">Export photo/file to Main space (Downloads/SecondSpaceTransfer)</string>
+    <string name="btn_import_file">Import photo/file to Second space (Downloads/SecondSpaceTransfer)</string>
+    <string name="working_loading_apps">Loading installed Main space apps…</string>
+    <string name="toast_no_clone_apps">No new third-party apps available to clone from Main space</string>
+    <string name="clone_dialog_title">Select apps to clone to Second space</string>
+    <string name="btn_clone_selected">Clone selected</string>
+    <string name="working_cloning">Cloning apps to Second space…</string>
+    <string name="toast_cloned_count">Cloned %1$d/%2$d apps to Second space (fully isolated data)</string>
+    <string name="working_copying">Copying file to target space…</string>
+    <string name="toast_copied_file">Copied "%1$s" to target space Downloads/SecondSpaceTransfer</string>
+    <string name="toast_copy_failed">Copy failed (if target space CE is locked, unlock it once first): %1$s</string>
+
+    <string name="delete_card_title">Delete Second space</string>
+    <string name="delete_card_body">Permanently destroys Second space FBE keys, all apps and files, removes hidden trigger fingerprints from Main space, and restores the Main space Settings entry.</string>
+    <string name="btn_delete_space">Permanently delete Second space</string>
+    <string name="verify_delete_title">Verify password to delete</string>
+    <string name="verify_delete_msg">Enter current space lock screen credential to confirm deletion:</string>
+    <string name="delete_final_title">Permanently delete Second space?</string>
+    <string name="delete_final_msg">All apps, photos, accounts, and encryption keys in Second space will be permanently erased. Hidden trigger fingerprints will be cleaned up and the Main space Settings entry restored.</string>
+    <string name="btn_delete_forever">Delete permanently</string>
+    <string name="working_deleting">Destroying Second space and cleaning up fingerprints…</string>
+    <string name="toast_deleted_ok">Second space permanently deleted</string>
+    <string name="toast_deleted_fail">Deletion failed; check system logs</string>
+
+    <string name="err_pattern_not_supported">This space uses Pattern lock; please switch to PIN or Password in Security settings first</string>
+    <string name="hint_enter_pin">Enter numeric PIN</string>
+    <string name="hint_enter_password">Enter password</string>
+    <string name="err_wrong_credential">Incorrect credential, please try again</string>
+</resources>

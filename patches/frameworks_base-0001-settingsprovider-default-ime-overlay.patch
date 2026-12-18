@@ -1,0 +1,50 @@
+From a7bf14ed3f45d33a5da2f80816779ac0435ef7d2 Mon Sep 17 00:00:00 2001
+From: Gawain <weiwei19890607@hotmail.com>
+Date: Fri, 18 Dec 2026 17:27:08 +0800
+Subject: [PATCH] SettingsProvider: allow overlaying default enabled/selected
+ input method
+
+Change-Id: I8d62ff32a6369160ed9df1ba0e6e27cc33d89d38
+---
+ packages/SettingsProvider/res/values/defaults.xml    |  3 +++
+ .../android/providers/settings/DatabaseHelper.java   | 12 ++++++++++++
+ 2 files changed, 15 insertions(+)
+
+diff --git a/packages/SettingsProvider/res/values/defaults.xml b/packages/SettingsProvider/res/values/defaults.xml
+index 580dce2c63b7..412e7fff54ab 100644
+--- a/packages/SettingsProvider/res/values/defaults.xml
++++ b/packages/SettingsProvider/res/values/defaults.xml
+@@ -355,4 +355,7 @@
+ 
+     <!-- Default for Settings.Global.AIRPLANE_MODE_SYNC -->
+     <bool name="def_airplane_mode_sync_enabled">true</bool>
++    <!-- Default enabled and selected input methods (overridden by product RRO overlay) -->
++    <string name="def_enabled_input_methods" translatable="false"></string>
++    <string name="def_default_input_method" translatable="false"></string>
+ </resources>
+diff --git a/packages/SettingsProvider/src/com/android/providers/settings/DatabaseHelper.java b/packages/SettingsProvider/src/com/android/providers/settings/DatabaseHelper.java
+index dc2285f3eaee..e0d9f68aa2c7 100644
+--- a/packages/SettingsProvider/src/com/android/providers/settings/DatabaseHelper.java
++++ b/packages/SettingsProvider/src/com/android/providers/settings/DatabaseHelper.java
+@@ -2252,6 +2252,18 @@ class DatabaseHelper extends SQLiteOpenHelper {
+             loadIntegerSetting(stmt, Settings.Secure.SLEEP_TIMEOUT,
+                     R.integer.def_sleep_timeout);
+ 
++            String defEnabledImes = mContext.getResources().getString(
++                    R.string.def_enabled_input_methods);
++            if (defEnabledImes != null && !defEnabledImes.isEmpty()) {
++                loadSetting(stmt, Settings.Secure.ENABLED_INPUT_METHODS, defEnabledImes);
++            }
++
++            String defDefaultIme = mContext.getResources().getString(
++                    R.string.def_default_input_method);
++            if (defDefaultIme != null && !defDefaultIme.isEmpty()) {
++                loadSetting(stmt, Settings.Secure.DEFAULT_INPUT_METHOD, defDefaultIme);
++            }
++
+             /*
+              * IMPORTANT: Do not add any more upgrade steps here as the global,
+              * secure, and system settings are no longer stored in a database
+-- 
+2.43.0
+

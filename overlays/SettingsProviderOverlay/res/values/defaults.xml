@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Out-of-box Chinese input method: Fcitx5-Android enabled and selected by default, LatinIME kept as secondary -->
+    <string name="def_enabled_input_methods" translatable="false">org.fcitx.fcitx5.android/.input.FcitxInputMethodService:com.android.inputmethod.latin/.LatinIME</string>
+    <string name="def_default_input_method" translatable="false">org.fcitx.fcitx5.android/.input.FcitxInputMethodService</string>
+</resources>

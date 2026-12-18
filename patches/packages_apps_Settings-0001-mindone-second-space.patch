@@ -1,0 +1,191 @@
+From e35d72d189b48074160bf2381404899519fadaa9 Mon Sep 17 00:00:00 2001
+From: Gawain <weiwei19890607@hotmail.com>
+Date: Fri, 18 Dec 2026 23:43:15 +0800
+Subject: [PATCH] mindone-cn: add Second Space Settings entry and hide Second
+ Space storage usage
+
+Change-Id: Iaa4513e12193ff341e37ed1027445aa3b3aa97d9
+---
+ res/values-zh-rCN/strings.xml                 |  6 ++
+ res/values/strings.xml                        |  6 ++
+ res/xml/top_level_settings.xml                |  8 +++
+ res/xml/top_level_settings_expressive.xml     |  8 +++
+ .../top_level_settings_expressive_desktop.xml |  8 +++
+ .../storage/NonCurrentUserController.java     |  5 ++
+ ...pLevelSecondSpacePreferenceController.java | 61 +++++++++++++++++++
+ 7 files changed, 102 insertions(+)
+ create mode 100644 src/com/android/settings/secondspace/TopLevelSecondSpacePreferenceController.java
+
+diff --git a/res/values-zh-rCN/strings.xml b/res/values-zh-rCN/strings.xml
+index 2f9b8a6c349..90069d4d228 100644
+--- a/res/values-zh-rCN/strings.xml
++++ b/res/values-zh-rCN/strings.xml
+@@ -6231,4 +6231,10 @@
+     <string name="permit_access_hid" msgid="870824396872060949">"允许应用发现人体学接口设备 (HID)"</string>
+     <string name="allow_access_hid_description" msgid="5950783046013896271">"如果您允许访问，恶意应用可能会重新编写人体学接口设备的程序，从而危及您的系统。例如，应用可以在未运行的情况下，模拟键盘或鼠标输入来控制您的系统。请先确保信任应用，再授予访问权限。"</string>
+     <string name="keywords_access_hid" msgid="682455265293135353">"人机交互设备, HID, 访问权限, 设备"</string>
++
++    <!-- MindOne Second Space -->
++    <string name="second_space_title">手机分身</string>
++    <string name="second_space_summary_not_created">创建完全独立的加密隐私空间</string>
++    <string name="second_space_summary_created">切换或管理手机分身</string>
++    <string name="second_space_summary_in_second">当前位于手机分身</string>
+ </resources>
+diff --git a/res/values/strings.xml b/res/values/strings.xml
+index a84186b96bc..003d0bfde41 100644
+--- a/res/values/strings.xml
++++ b/res/values/strings.xml
+@@ -15590,4 +15590,10 @@
+     <!-- Search keywords for Human interface device access setting -->
+     <string name="keywords_access_hid">hid, human, access, device</string>
+     <!-- Access HID end -->
++
++    <!-- MindOne Second Space -->
++    <string name="second_space_title">Second space</string>
++    <string name="second_space_summary_not_created">Create an independent encrypted space</string>
++    <string name="second_space_summary_created">Switch or manage Second space</string>
++    <string name="second_space_summary_in_second">Currently in Second space</string>
+ </resources>
+diff --git a/res/xml/top_level_settings.xml b/res/xml/top_level_settings.xml
+index 93f4c9fa963..9bbab481403 100644
+--- a/res/xml/top_level_settings.xml
++++ b/res/xml/top_level_settings.xml
+@@ -189,6 +189,14 @@
+             settings:highlightableMenuKey="@string/menu_key_security"
+             settings:controller="com.android.settings.security.TopLevelSecurityEntryPreferenceController"/>
+ 
++        <com.android.settings.widget.HomepagePreference
++            android:icon="@drawable/ic_settings_privacy_filled"
++            android:key="top_level_second_space"
++            android:order="-32"
++            android:title="@string/second_space_title"
++            android:summary="@string/second_space_summary_not_created"
++            settings:controller="com.android.settings.secondspace.TopLevelSecondSpacePreferenceController"/>
++
+         <com.android.settings.widget.HomepagePreference
+             android:fragment="com.android.settings.privacy.PrivacyDashboardFragment"
+             android:icon="@drawable/ic_settings_privacy_filled"
+diff --git a/res/xml/top_level_settings_expressive.xml b/res/xml/top_level_settings_expressive.xml
+index 818c59b66f2..fa3d88996de 100644
+--- a/res/xml/top_level_settings_expressive.xml
++++ b/res/xml/top_level_settings_expressive.xml
+@@ -181,6 +181,14 @@
+             settings:highlightableMenuKey="@string/menu_key_security"
+             settings:controller="com.android.settings.security.TopLevelSecurityEntryPreferenceController"/>
+ 
++        <com.android.settings.widget.HomepagePreference
++            android:icon="@drawable/ic_homepage_privacy"
++            android:key="top_level_second_space"
++            android:order="-32"
++            android:title="@string/second_space_title"
++            android:summary="@string/second_space_summary_not_created"
++            settings:controller="com.android.settings.secondspace.TopLevelSecondSpacePreferenceController"/>
++
+         <com.android.settings.widget.HomepagePreference
+             android:fragment="com.android.settings.privacy.PrivacyDashboardFragment"
+             android:icon="@drawable/ic_homepage_privacy"
+diff --git a/res/xml/top_level_settings_expressive_desktop.xml b/res/xml/top_level_settings_expressive_desktop.xml
+index 16335e2de93..c2350393c1e 100644
+--- a/res/xml/top_level_settings_expressive_desktop.xml
++++ b/res/xml/top_level_settings_expressive_desktop.xml
+@@ -180,6 +180,14 @@
+             settings:highlightableMenuKey="@string/menu_key_security"
+             settings:controller="com.android.settings.security.TopLevelSecurityEntryPreferenceController"/>
+ 
++        <com.android.settings.widget.HomepagePreference
++            android:icon="@drawable/ic_homepage_privacy"
++            android:key="top_level_second_space"
++            android:order="-32"
++            android:title="@string/second_space_title"
++            android:summary="@string/second_space_summary_not_created"
++            settings:controller="com.android.settings.secondspace.TopLevelSecondSpacePreferenceController"/>
++
+         <com.android.settings.widget.HomepagePreference
+             android:fragment="com.android.settings.privacy.PrivacyDashboardFragment"
+             android:icon="@drawable/ic_homepage_privacy"
+diff --git a/src/com/android/settings/deviceinfo/storage/NonCurrentUserController.java b/src/com/android/settings/deviceinfo/storage/NonCurrentUserController.java
+index b631e353ba5..cfffff6c4e0 100644
+--- a/src/com/android/settings/deviceinfo/storage/NonCurrentUserController.java
++++ b/src/com/android/settings/deviceinfo/storage/NonCurrentUserController.java
+@@ -76,6 +76,11 @@ public class NonCurrentUserController extends AbstractPreferenceController imple
+             if (info.id == currentUserId || !info.isFull()) {
+                 continue;
+             }
++            // MindOne Second Space: hide Second Space / Main Space from Storage "Other users"
++            if (android.os.SecondSpaceManager.isSecondSpaceUser(info.id)
++                    || android.os.SecondSpaceManager.isSecondSpaceUser(currentUserId)) {
++                continue;
++            }
+             int[] profiles = userManager.getProfileIds(info.id, false /* enabledOnly */);
+             controllers.add(new NonCurrentUserController(context, info, profiles));
+         }
+diff --git a/src/com/android/settings/secondspace/TopLevelSecondSpacePreferenceController.java b/src/com/android/settings/secondspace/TopLevelSecondSpacePreferenceController.java
+new file mode 100644
+index 00000000000..56d8925442a
+--- /dev/null
++++ b/src/com/android/settings/secondspace/TopLevelSecondSpacePreferenceController.java
+@@ -0,0 +1,61 @@
++/*
++ * Copyright (C) 2026 MindOne CN Project
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.android.settings.secondspace;
++
++import android.content.Context;
++import android.content.Intent;
++import android.os.SecondSpaceManager;
++
++import androidx.annotation.NonNull;
++import androidx.preference.Preference;
++
++import com.android.settings.R;
++import com.android.settings.core.BasePreferenceController;
++
++public class TopLevelSecondSpacePreferenceController extends BasePreferenceController {
++
++    public TopLevelSecondSpacePreferenceController(@NonNull Context context, @NonNull String key) {
++        super(context, key);
++    }
++
++    @Override
++    public int getAvailabilityStatus() {
++        return SecondSpaceManager.shouldShowSettingsEntry()
++                ? AVAILABLE
++                : UNSUPPORTED_ON_DEVICE;
++    }
++
++    @Override
++    public void updateState(Preference preference) {
++        super.updateState(preference);
++        if (preference != null) {
++            preference.setVisible(isAvailable());
++            preference.setSummary(getSummary());
++        }
++    }
++
++    @Override
++    public CharSequence getSummary() {
++        if (SecondSpaceManager.isInSecondSpace()) {
++            return mContext.getString(R.string.second_space_summary_in_second);
++        }
++        if (SecondSpaceManager.hasSecondSpace()) {
++            return mContext.getString(R.string.second_space_summary_created);
++        }
++        return mContext.getString(R.string.second_space_summary_not_created);
++    }
++
++    @Override
++    public boolean handlePreferenceTreeClick(Preference preference) {
++        if (!getPreferenceKey().equals(preference.getKey())) {
++            return super.handlePreferenceTreeClick(preference);
++        }
++        Intent intent = new Intent("org.mindone.secondspace.ACTION_MANAGE");
++        intent.setPackage("org.mindone.secondspace");
++        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
++        mContext.startActivity(intent);
++        return true;
++    }
++}
+-- 
+2.43.0
+

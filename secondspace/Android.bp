@@ -1,0 +1,24 @@
+soong_namespace {}
+
+android_app {
+    name: "MindOneSecondSpace",
+    srcs: ["src/**/*.java"],
+    resource_dirs: ["res"],
+    manifest: "AndroidManifest.xml",
+    platform_apis: true,
+    certificate: "platform",
+    privileged: true,
+    system_ext_specific: true,
+    required: ["privapp_whitelist_org.mindone.secondspace"],
+    optimize: {
+        enabled: false,
+    },
+}
+
+prebuilt_etc {
+    name: "privapp_whitelist_org.mindone.secondspace",
+    system_ext_specific: true,
+    sub_dir: "permissions",
+    src: "privapp-permissions-mindone-secondspace.xml",
+    filename_from_src: true,
+}

@@ -1,0 +1,22 @@
+soong_namespace {}
+
+runtime_resource_overlay {
+    name: "MindOneCnFrameworkOverlay",
+    manifest: "FrameworkOverlay/AndroidManifest.xml",
+    resource_dirs: ["FrameworkOverlay/res"],
+    product_specific: true,
+}
+
+runtime_resource_overlay {
+    name: "MindOneCnNetworkStackOverlay",
+    manifest: "NetworkStackOverlay/AndroidManifest.xml",
+    resource_dirs: ["NetworkStackOverlay/res"],
+    product_specific: true,
+}
+
+runtime_resource_overlay {
+    name: "MindOneCnSettingsProviderOverlay",
+    manifest: "SettingsProviderOverlay/AndroidManifest.xml",
+    resource_dirs: ["SettingsProviderOverlay/res"],
+    product_specific: true,
+}

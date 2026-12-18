@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- China Mainland NTP servers for fast, reliable time sync -->
+    <string-array translatable="false" name="config_ntpServers">
+        <item>ntp://ntp.aliyun.com</item>
+        <item>ntp://ntp.ntsc.ac.cn</item>
+        <item>ntp://cn.pool.ntp.org</item>
+    </string-array>
+
+    <!-- MindOne Second Space: allow 2 full users while keeping AOSP multi-user UI hidden -->
+    <integer name="config_multiuserMaximumUsers">2</integer>
+    <bool name="config_enableMultiUserUI">false</bool>
+</resources>

@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">手机分身</string>
+    <string name="action_cancel">取消</string>
+    <string name="action_verify">验证</string>
+    <string name="action_go_settings">去设置</string>
+
+    <string name="intro_title">开启手机分身</string>
+    <string name="intro_body">创建与主空间完全隔离的加密空间（独立 FBE 密钥、独立桌面、相册、应用与 Fcitx5 词库，内置 Play 商店）。
+
+• 锁屏直接输入分身密码，或按绑定指纹一触直达
+• 跨空间通知、存储占用与触发指纹在主空间完全隐身
+• 创建后可开启「隐藏主空间入口」，仅从分身内管理或删除</string>
+    <string name="btn_create_space">创建手机分身</string>
+
+    <string name="need_main_lock_title">请先设置主空间锁屏密码</string>
+    <string name="need_main_lock_msg">手机分身需要主空间已启用 PIN 或密码锁屏，才能安全区分主/分身加密空间。</string>
+    <string name="verify_main_title">验证主空间锁屏密码</string>
+    <string name="verify_main_msg">请输入主空间当前的锁屏密码/PIN 以确认身份：</string>
+
+    <string name="set_second_pin_title">设置手机分身密码</string>
+    <string name="hint_second_pin">设置分身锁屏 PIN（4–16 位数字，不可与主密码相同）</string>
+    <string name="hint_second_pin_confirm">再次输入确认分身 PIN</string>
+    <string name="btn_create_confirm">创建分身</string>
+    <string name="err_pin_length">分身 PIN 需为 4–16 位数字</string>
+    <string name="err_pin_mismatch">两次输入的 PIN 不一致</string>
+    <string name="err_pin_same_as_main">分身密码不能与主空间密码相同，请更换</string>
+    <string name="working_creating">正在创建加密分身空间…</string>
+    <string name="err_create_failed">创建分身失败，请查看系统日志</string>
+    <string name="err_create_exception">创建异常: %1$s</string>
+
+    <string name="created_title">手机分身已创建</string>
+    <string name="created_msg">独立加密空间（含 Play 商店与 Fcitx5 输入法）已就绪！
+进入后可在「设置 → 手机分身」绑定指纹秒切、配置隐藏入口和克隆应用。</string>
+    <string name="btn_enter_now">立即进入分身</string>
+    <string name="btn_later">稍后再进</string>
+
+    <string name="status_in_second">当前位于：手机分身</string>
+    <string name="status_in_main">当前位于：主空间</string>
+    <string name="status_body">空间状态：独立 FBE 加密已启用（User %1$d）
+已绑定「切入分身」指纹：%2$d 枚
+已绑定「回主空间」指纹：%3$d 枚</string>
+    <string name="btn_switch_to_main">静默切换回主空间</string>
+    <string name="btn_switch_to_second">静默进入手机分身</string>
+
+    <string name="fp_card_title">双池指纹一触秒切</string>
+    <string name="fp_card_body">• 触发指纹仅在锁屏时静默切空间，在任何应用/支付内自动硬拦截并从系统指纹列表隐藏。
+• 冷重启后首次进入分身仍需输入分身密码解密 CE（不降级 FBE 安全性）。</string>
+    <string name="btn_bind_to_second">绑定「锁屏切入分身」指纹（写入主空间隐藏池）</string>
+    <string name="btn_bind_to_main">绑定「锁屏回主空间」指纹（写入分身隐藏池）</string>
+    <string name="btn_second_native_fp">管理分身原生指纹（用于分身内解锁与支付）</string>
+    <string name="btn_clear_trigger_fp">清除全部切换触发指纹</string>
+    <string name="title_bind_to_second">绑定「切入分身」指纹</string>
+    <string name="title_bind_to_main">绑定「回主空间」指纹</string>
+    <string name="err_no_fp_hw">未检测到指纹硬件</string>
+    <string name="who_main">主空间</string>
+    <string name="who_second">手机分身</string>
+    <string name="verify_fp_enroll_msg">需要验证「%1$s」锁屏密码以获取 TEE 录入授权：</string>
+    <string name="err_hat_failed">获取指纹硬件令牌失败，请重试</string>
+    <string name="fp_enroll_prompt">请反复轻触并抬起侧边指纹键录入目标手指…</string>
+    <string name="fp_enroll_remaining">继续抬起并轻触指纹键（剩余 %1$d 次）</string>
+    <string name="fp_enroll_finishing">录入完成，正在写入隐藏路由表…</string>
+    <string name="fp_enroll_aborted">录入中止: %1$s</string>
+    <string name="fp_enroll_success">绑定成功！已自动隐藏并仅限锁屏切空间使用</string>
+    <string name="fp_enroll_no_id">未识别到新指纹 ID，请重试</string>
+    <string name="clear_fp_title">清除全部切换触发指纹？</string>
+    <string name="clear_fp_msg">将从主空间和分身 TEE 池中移除已绑定的隐藏切换指纹，不影响正常解锁指纹。</string>
+    <string name="btn_confirm_clear">确认清除</string>
+    <string name="toast_cleared_fp">已清除全部切换触发指纹</string>
+
+    <string name="privacy_card_title">隐蔽与安全锁控</string>
+    <string name="hide_entry_title">隐藏主空间「手机分身」入口</string>
+    <string name="hide_entry_desc">开启后主空间设置菜单和搜索结果中彻底消失；您随时可在分身的「设置 → 手机分身」中管理或删除。</string>
+    <string name="toast_entry_hidden">已隐藏主空间入口（请牢记分身密码，从分身内管理）</string>
+    <string name="toast_entry_shown">已恢复显示主空间「手机分身」入口</string>
+    <string name="autolock_label">切回主空间后的后台锁定策略：</string>
+    <string name="autolock_never">流畅模式（默认）：保留 CE 解锁态，支持指纹秒切</string>
+    <string name="autolock_5min">5 分钟自动锁 CE：离开分身 5 分钟后清除 CE 密钥</string>
+    <string name="autolock_immediate">强隐私立即锁 CE：离开分身或锁屏立刻清除 CE 密钥</string>
+    <string name="toast_autolock_updated">已更新后台锁定策略</string>
+    <string name="btn_lock_now">立即停止分身并清除 CE 密钥</string>
+    <string name="working_locking">正在停止分身并锁定 CE…</string>
+    <string name="toast_locked_ok">分身 CE 密钥已清除，下次需输分身密码进入</string>
+    <string name="toast_locked_fail">锁定失败</string>
+
+    <string name="migrate_card_title">受控数据与软件搬家</string>
+    <string name="migrate_card_body">不自动同步任何数据，仅按您的手动选择单向拷贝文件或零占用克隆应用。</string>
+    <string name="btn_clone_apps">从主空间克隆应用到分身（数据独立）</string>
+    <string name="btn_export_file">导出照片/文件到主空间（Downloads/SecondSpaceTransfer）</string>
+    <string name="btn_import_file">导入照片/文件到分身（Downloads/SecondSpaceTransfer）</string>
+    <string name="working_loading_apps">正在读取主空间已安装应用…</string>
+    <string name="toast_no_clone_apps">主空间暂无可克隆的新第三方应用</string>
+    <string name="clone_dialog_title">选择要克隆到分身的应用</string>
+    <string name="btn_clone_selected">克隆所选</string>
+    <string name="working_cloning">正在克隆应用到分身…</string>
+    <string name="toast_cloned_count">已克隆 %1$d/%2$d 个应用到分身（数据完全隔离）</string>
+    <string name="working_copying">正在拷贝文件到目标空间…</string>
+    <string name="toast_copied_file">已拷贝「%1$s」到目标空间的 Downloads/SecondSpaceTransfer</string>
+    <string name="toast_copy_failed">拷贝失败（若目标空间 CE 已锁，请先解锁一次目标空间）: %1$s</string>
+
+    <string name="delete_card_title">删除手机分身</string>
+    <string name="delete_card_body">彻底销毁分身 FBE 密钥、全部应用与文件，并自动清除主空间隐藏触发指纹与恢复设置入口。</string>
+    <string name="btn_delete_space">彻底删除手机分身</string>
+    <string name="verify_delete_title">验证密码以删除分身</string>
+    <string name="verify_delete_msg">请输入当前空间锁屏密码确认删除操作：</string>
+    <string name="delete_final_title">最后确认：彻底删除手机分身？</string>
+    <string name="delete_final_msg">分身内所有应用、照片、账号及加密密钥将被永久销毁且不可恢复，同时清除主空间绑定指纹并恢复主空间设置入口。</string>
+    <string name="btn_delete_forever">永久删除</string>
+    <string name="working_deleting">正在销毁分身并清理指纹模板…</string>
+    <string name="toast_deleted_ok">手机分身已彻底销毁</string>
+    <string name="toast_deleted_fail">删除失败，请检查日志</string>
+
+    <string name="err_pattern_not_supported">当前空间使用了图案锁屏，请先在锁屏设置中切换为 PIN 或密码后再操作</string>
+    <string name="hint_enter_pin">输入数字 PIN</string>
+    <string name="hint_enter_password">输入锁屏密码</string>
+    <string name="err_wrong_credential">密码错误，请重试</string>
+</resources>

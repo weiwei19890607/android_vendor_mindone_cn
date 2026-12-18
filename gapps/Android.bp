@@ -1,0 +1,247 @@
+// Auto-generated from verified MindTheGapps-17.0.0-arm64-20261127_104311.zip
+soong_namespace {}
+
+android_app_import {
+    name: "PrebuiltGmsCoreVic",
+    apk: "proprietary/product/apex/PrebuiltGmsCoreVic.apk",
+    presigned: true,
+    preprocessed: true,
+    privileged: true,
+    dex_preopt: {
+        enabled: false,
+    },
+    product_specific: true,
+}
+
+prebuilt_apex {
+    name: "com.google.android.gmssystem.prodvic",
+    src: "proprietary/product/apex/com.google.android.gmssystem.prodvic.apex",
+    filename: "com.google.android.gmssystem.prodvic.apex",
+    apps: ["prebuilt_PrebuiltGmsCoreVic"],
+    product_specific: true,
+}
+
+android_app_import {
+    name: "GoogleCalendarSyncAdapter",
+    apk: "proprietary/product/app/GoogleCalendarSyncAdapter/GoogleCalendarSyncAdapter.apk",
+    presigned: true,
+    preprocessed: true,
+    dex_preopt: {
+        enabled: false,
+    },
+    product_specific: true,
+}
+
+android_app_import {
+    name: "GoogleContactsSyncAdapter",
+    apk: "proprietary/product/app/GoogleContactsSyncAdapter/GoogleContactsSyncAdapter.apk",
+    presigned: true,
+    preprocessed: true,
+    dex_preopt: {
+        enabled: false,
+    },
+    product_specific: true,
+}
+
+android_app_import {
+    name: "PrebuiltExchange3Google",
+    apk: "proprietary/product/app/PrebuiltExchange3Google/PrebuiltExchange3Google.apk",
+    presigned: true,
+    preprocessed: true,
+    dex_preopt: {
+        enabled: false,
+    },
+    product_specific: true,
+}
+
+android_app_import {
+    name: "SpeechServicesByGoogle",
+    apk: "proprietary/product/app/SpeechServicesByGoogle/SpeechServicesByGoogle.apk",
+    presigned: true,
+    preprocessed: true,
+    dex_preopt: {
+        enabled: false,
+    },
+    product_specific: true,
+}
+
+android_app_import {
+    name: "talkback",
+    apk: "proprietary/product/app/talkback/talkback.apk",
+    presigned: true,
+    preprocessed: true,
+    dex_preopt: {
+        enabled: false,
+    },
+    product_specific: true,
+}
+
+dex_import {
+    name: "com.google.android.dialer.support",
+    jars: ["proprietary/product/framework/com.google.android.dialer.support.jar"],
+    product_specific: true,
+}
+
+cc_prebuilt_library_shared {
+    name: "libjni_latinimegoogle",
+    strip: {
+        none: true,
+    },
+    check_elf_files: false,
+    target: {
+        android_arm64: {
+            srcs: ["proprietary/product/lib64/libjni_latinimegoogle.so"],
+        },
+    },
+    compile_multilib: "64",
+    product_specific: true,
+}
+
+prebuilt_overlay {
+    name: "GmsOverlay",
+    src: "proprietary/product/overlay/GmsOverlay.apk",
+    filename: "GmsOverlay.apk",
+    product_specific: true,
+}
+
+prebuilt_overlay {
+    name: "GmsSettingsOverlay",
+    src: "proprietary/product/overlay/GmsSettingsOverlay.apk",
+    filename: "GmsSettingsOverlay.apk",
+    product_specific: true,
+}
+
+prebuilt_overlay {
+    name: "GmsSettingsProviderOverlay",
+    src: "proprietary/product/overlay/GmsSettingsProviderOverlay.apk",
+    filename: "GmsSettingsProviderOverlay.apk",
+    product_specific: true,
+}
+
+prebuilt_overlay {
+    name: "GmsSetupWizardOverlay",
+    src: "proprietary/product/overlay/GmsSetupWizardOverlay.apk",
+    filename: "GmsSetupWizardOverlay.apk",
+    product_specific: true,
+}
+
+android_app_import {
+    name: "AndroidAutoStub",
+    apk: "proprietary/product/priv-app/AndroidAutoStub/AndroidAutoStub.apk",
+    presigned: true,
+    preprocessed: true,
+    privileged: true,
+    dex_preopt: {
+        enabled: false,
+    },
+    product_specific: true,
+}
+
+android_app_import {
+    name: "FamilyLinkParentalControls",
+    apk: "proprietary/product/priv-app/FamilyLinkParentalControls/FamilyLinkParentalControls.apk",
+    presigned: true,
+    preprocessed: true,
+    privileged: true,
+    dex_preopt: {
+        enabled: false,
+    },
+    product_specific: true,
+}
+
+android_app_import {
+    name: "GooglePartnerSetup",
+    apk: "proprietary/product/priv-app/GooglePartnerSetup/GooglePartnerSetup.apk",
+    presigned: true,
+    preprocessed: true,
+    privileged: true,
+    dex_preopt: {
+        enabled: false,
+    },
+    product_specific: true,
+}
+
+android_app_import {
+    name: "GoogleRestore",
+    apk: "proprietary/product/priv-app/GoogleRestore/GoogleRestore.apk",
+    presigned: true,
+    preprocessed: true,
+    privileged: true,
+    dex_preopt: {
+        enabled: false,
+    },
+    product_specific: true,
+}
+
+android_app_import {
+    name: "Phonesky",
+    apk: "proprietary/product/priv-app/Phonesky/Phonesky.apk",
+    presigned: true,
+    preprocessed: true,
+    privileged: true,
+    dex_preopt: {
+        enabled: false,
+    },
+    product_specific: true,
+}
+
+android_app_import {
+    name: "Velvet",
+    apk: "proprietary/product/priv-app/Velvet/Velvet.apk",
+    presigned: true,
+    preprocessed: true,
+    privileged: true,
+    dex_preopt: {
+        enabled: false,
+    },
+    product_specific: true,
+}
+
+android_app_import {
+    name: "Wellbeing",
+    apk: "proprietary/product/priv-app/Wellbeing/Wellbeing.apk",
+    presigned: true,
+    preprocessed: true,
+    privileged: true,
+    dex_preopt: {
+        enabled: false,
+    },
+    product_specific: true,
+}
+
+android_app_import {
+    name: "GoogleFeedback",
+    apk: "proprietary/system_ext/priv-app/GoogleFeedback/GoogleFeedback.apk",
+    presigned: true,
+    preprocessed: true,
+    privileged: true,
+    dex_preopt: {
+        enabled: false,
+    },
+    system_ext_specific: true,
+}
+
+android_app_import {
+    name: "GoogleServicesFramework",
+    apk: "proprietary/system_ext/priv-app/GoogleServicesFramework/GoogleServicesFramework.apk",
+    presigned: true,
+    preprocessed: true,
+    privileged: true,
+    dex_preopt: {
+        enabled: false,
+    },
+    system_ext_specific: true,
+}
+
+android_app_import {
+    name: "SetupWizard",
+    apk: "proprietary/system_ext/priv-app/SetupWizard/SetupWizard.apk",
+    presigned: true,
+    preprocessed: true,
+    privileged: true,
+    overrides: ["Provision"],
+    dex_preopt: {
+        enabled: false,
+    },
+    system_ext_specific: true,
+}

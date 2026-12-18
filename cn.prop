@@ -1,0 +1,2 @@
+# China Mainland default timezone
+persist.sys.timezone=Asia/Shanghai
