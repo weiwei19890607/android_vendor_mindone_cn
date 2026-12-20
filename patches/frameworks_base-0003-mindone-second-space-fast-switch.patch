@@ -1,0 +1,279 @@
+From 083056f6109aed657615d0d57ea53ebb3e604c60 Mon Sep 17 00:00:00 2001
+From: Gawain <weiwei19890607@hotmail.com>
+Date: Sun, 20 Dec 2026 19:57:14 +0800
+Subject: [PATCH] mindone-cn: accelerate Second Space fingerprint/PIN user
+ switch (LAUNCH boost, parallel wallpaper & UserTracker, fast keyguard unlock)
+
+Change-Id: I64560eed3a69b1a75c6ff3573e37224d57ae1295
+---
+ .../keyguard/KeyguardViewMediator.java        |  9 +++--
+ .../systemui/settings/UserTrackerImpl.kt      | 12 +++---
+ .../com/android/server/am/UserController.java | 37 ++++++++++++++++---
+ .../fingerprint/aidl/FingerprintProvider.java | 18 +++++++++
+ .../SecondSpaceManagerInternal.java           |  2 +
+ .../SecondSpaceManagerService.java            | 34 +++++++++++++----
+ .../wallpaper/WallpaperManagerService.java    | 15 ++++++++
+ 7 files changed, 105 insertions(+), 22 deletions(-)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/keyguard/KeyguardViewMediator.java b/packages/SystemUI/src/com/android/systemui/keyguard/KeyguardViewMediator.java
+index 256e64bf9aac..d776c5f50f77 100644
+--- a/packages/SystemUI/src/com/android/systemui/keyguard/KeyguardViewMediator.java
++++ b/packages/SystemUI/src/com/android/systemui/keyguard/KeyguardViewMediator.java
+@@ -780,14 +780,15 @@ public class KeyguardViewMediator implements CoreStartable,
+     void handleUserSwitchComplete(int userId) {
+         Log.d(TAG, String.format("onUserSwitchComplete %d", userId));
+         if (android.os.SecondSpaceManager.consumePendingUnlock(userId)) {
+-            Log.i(TAG, "SecondSpace: dismissing keyguard directly for user " + userId);
+-            mHandler.postDelayed(() -> {
++            Log.i(TAG, "SecondSpace: fast-dismissing keyguard directly for user " + userId);
++            mHandler.post(() -> {
+                 synchronized (KeyguardViewMediator.this) {
+                     if (mShowing) {
+-                        tryKeyguardDone(userId);
++                        mWakeAndUnlocking = true;
++                        handleKeyguardDone();
+                     }
+                 }
+-            }, 150);
++            });
+             adjustStatusBarLocked();
+             return;
+         }
+diff --git a/packages/SystemUI/src/com/android/systemui/settings/UserTrackerImpl.kt b/packages/SystemUI/src/com/android/systemui/settings/UserTrackerImpl.kt
+index 01d7e8b53c46..e4cb77806e44 100644
+--- a/packages/SystemUI/src/com/android/systemui/settings/UserTrackerImpl.kt
++++ b/packages/SystemUI/src/com/android/systemui/settings/UserTrackerImpl.kt
+@@ -268,9 +268,11 @@ internal constructor(
+             Assert.isNotMainThread()
+             Log.i(TAG, "Switching to user $newUserId")
+ 
+-            for (callbackDataItem in synchronized(callbacks) { callbacks.toList() }) {
+-                val callback: UserTracker.Callback = callbackDataItem.callback.get() ?: continue
+-                launch(context = callbackDataItem.executor.asCoroutineDispatcher()) {
++            synchronized(callbacks) { callbacks.toList() }
++                .mapNotNull { callbackDataItem ->
++                    val callback: UserTracker.Callback =
++                        callbackDataItem.callback.get() ?: return@mapNotNull null
++                    launch(context = callbackDataItem.executor.asCoroutineDispatcher()) {
+                         val mutex = Mutex(true)
+                         val thresholdLogJob =
+                             launch(context = backgroundContext) {
+@@ -281,8 +283,8 @@ internal constructor(
+                         mutex.lock()
+                         thresholdLogJob.cancel()
+                     }
+-                    .join()
+-            }
++                }
++                .forEach { it.join() }
+             onDone()
+         }
+ 
+diff --git a/services/core/java/com/android/server/am/UserController.java b/services/core/java/com/android/server/am/UserController.java
+index 57904aacb965..49f2de99e72b 100644
+--- a/services/core/java/com/android/server/am/UserController.java
++++ b/services/core/java/com/android/server/am/UserController.java
+@@ -2284,8 +2284,16 @@ class UserController implements Handler.Callback {
+                         Slogf.i(TAG, "Skipping keyguard due to "
+                                 + "skipKeyguardWhenSwitchingToUnlockedUsers");
+                     } else {
+-                        Slogf.i(TAG, "Locking the device before moving on with the user switch");
+-                        mInjector.lockDeviceNowAndWaitForKeyguardShown();
++                        final com.android.server.secondspace.SecondSpaceManagerInternal ssmiFast =
++                                LocalServices.getService(
++                                        com.android.server.secondspace.SecondSpaceManagerInternal.class);
++                        if (ssmiFast != null && ssmiFast.hasPendingKeyguardUnlock(userId)
++                                && mInjector.getKeyguardManager().isKeyguardLocked()) {
++                            Slogf.i(TAG, "SecondSpace: keyguard already locked, skipping redundant lockNow latch");
++                        } else {
++                            Slogf.i(TAG, "Locking the device before moving on with the user switch");
++                            mInjector.lockDeviceNowAndWaitForKeyguardShown();
++                        }
+                     }
+                 }
+             }
+@@ -2557,7 +2565,12 @@ class UserController implements Handler.Callback {
+             ActivityManager.invalidateGetCurrentUserIdCache();
+             userSwitchUiEnabled = mUserSwitchUiEnabled;
+         }
+-        if (userSwitchUiEnabled) {
++        // MindOne Second Space: fast-path skip mUiHandler START_USER_SWITCH_UI_MSG hop
++        final com.android.server.secondspace.SecondSpaceManagerInternal ssmi =
++                LocalServices.getService(
++                        com.android.server.secondspace.SecondSpaceManagerInternal.class);
++        if (userSwitchUiEnabled
++                && (ssmi == null || !ssmi.isSecondSpaceSwitch(currentUserId, targetUserId))) {
+             UserInfo currentUserInfo = getUserInfo(currentUserId);
+             Pair<UserInfo, UserInfo> userNames = new Pair<>(currentUserInfo, targetUserInfo);
+             mUiHandler.removeMessages(START_USER_SWITCH_UI_MSG);
+@@ -3203,7 +3216,12 @@ class UserController implements Handler.Callback {
+             mHandler.sendMessage(mHandler.obtainMessage(
+                     REPORT_USER_SWITCH_COMPLETE_MSG, oldUserId, newUserId));
+         };
+-        if (isUserSwitchUiEnabled()) {
++        // MindOne Second Space: fast-path skip mUiHandler dismissUserSwitchDialog hop
++        final com.android.server.secondspace.SecondSpaceManagerInternal ssmiComplete =
++                LocalServices.getService(
++                        com.android.server.secondspace.SecondSpaceManagerInternal.class);
++        if (isUserSwitchUiEnabled()
++                && (ssmiComplete == null || !ssmiComplete.isSecondSpaceSwitch(oldUserId, newUserId))) {
+             dismissUserSwitchDialog(runnable);
+         } else {
+             runnable.run();
+@@ -4733,9 +4751,16 @@ class UserController implements Handler.Callback {
+         }
+ 
+         void setPerformancePowerMode(boolean enabled) {
+-            Slogf.i(TAG, "Setting power mode MODE_FIXED_PERFORMANCE to " + enabled);
++            // MindOne optimization: MODE_FIXED_PERFORMANCE in powerhint.json caps Helio G99 big
++            // cores down to 1.6 GHz (VTS steady-state cap). Use MODE_LAUNCH + BOOST_INTERACTION
++            // to uncapped-boost big cores (1.9-2.2 GHz), uclamp, GPU, and confine background cpuset.
++            Slogf.i(TAG, "Setting power mode MODE_LAUNCH to " + enabled);
+             getPowerManagerInternal().setPowerMode(
+-                    PowerManagerInternal.MODE_FIXED_PERFORMANCE, enabled);
++                    PowerManagerInternal.MODE_LAUNCH, enabled);
++            if (enabled) {
++                getPowerManagerInternal().setPowerBoost(
++                        PowerManagerInternal.BOOST_INTERACTION, 1500);
++            }
+         }
+ 
+         void onSystemUserVisibilityChanged(boolean visible) {
+diff --git a/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/FingerprintProvider.java b/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/FingerprintProvider.java
+index bc8d477e49cd..ea8958113ac0 100644
+--- a/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/FingerprintProvider.java
++++ b/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/FingerprintProvider.java
+@@ -269,6 +269,15 @@ public class FingerprintProvider implements IBinder.DeathRecipient, ServiceProvi
+                 new SynchronousUserSwitchObserver() {
+                     @Override
+                     public void onUserSwitching(int newUserId) {
++                        final com.android.server.secondspace.SecondSpaceManagerInternal ssmi =
++                                com.android.server.LocalServices.getService(
++                                        com.android.server.secondspace.SecondSpaceManagerInternal.class);
++                        if (ssmi != null && ssmi.hasSecondSpace()) {
++                            mHandler.postDelayed(() -> scheduleInternalCleanup(
++                                    sensorId, ActivityManager.getCurrentUser(), null /* callback */),
++                                    800);
++                            return;
++                        }
+                         scheduleInternalCleanup(sensorId, newUserId, null /* callback */);
+                     }
+                 });
+@@ -289,6 +298,15 @@ public class FingerprintProvider implements IBinder.DeathRecipient, ServiceProvi
+                 new SynchronousUserSwitchObserver() {
+                     @Override
+                     public void onUserSwitching(int newUserId) {
++                        final com.android.server.secondspace.SecondSpaceManagerInternal ssmi =
++                                com.android.server.LocalServices.getService(
++                                        com.android.server.secondspace.SecondSpaceManagerInternal.class);
++                        if (ssmi != null && ssmi.hasSecondSpace()) {
++                            mHandler.postDelayed(() -> scheduleInternalCleanup(
++                                    sensorId, ActivityManager.getCurrentUser(), null /* callback */),
++                                    800);
++                            return;
++                        }
+                         scheduleInternalCleanup(sensorId, newUserId, null /* callback */);
+                     }
+                 });
+diff --git a/services/core/java/com/android/server/secondspace/SecondSpaceManagerInternal.java b/services/core/java/com/android/server/secondspace/SecondSpaceManagerInternal.java
+index 4590d433905e..8e0bd46cc7bb 100644
+--- a/services/core/java/com/android/server/secondspace/SecondSpaceManagerInternal.java
++++ b/services/core/java/com/android/server/secondspace/SecondSpaceManagerInternal.java
+@@ -42,5 +42,7 @@ public abstract class SecondSpaceManagerInternal {
+      * Initiates a silent space switch and arms the short-lived Keyguard unlock token so
+      * KeyguardViewMediator dismisses Keyguard straight into targetUserId upon switch completion.
+      */
++    public abstract boolean hasPendingKeyguardUnlock(int targetUserId);
++
+     public abstract boolean requestSpaceSwitchAndUnlock(int targetUserId);
+ }
+diff --git a/services/core/java/com/android/server/secondspace/SecondSpaceManagerService.java b/services/core/java/com/android/server/secondspace/SecondSpaceManagerService.java
+index 27297e6f17c1..fc8fe5bdd5b6 100644
+--- a/services/core/java/com/android/server/secondspace/SecondSpaceManagerService.java
++++ b/services/core/java/com/android/server/secondspace/SecondSpaceManagerService.java
+@@ -27,6 +27,7 @@ import android.os.IBinder;
+ import android.os.ISecondSpaceManager;
+ import android.os.Looper;
+ import android.os.PowerManager;
++import android.os.PowerManagerInternal;
+ import android.os.Process;
+ import android.os.RemoteException;
+ import android.os.ResultReceiver;
+@@ -718,6 +719,14 @@ public class SecondSpaceManagerService extends ISecondSpaceManager.Stub {
+             return getSwitchTargetForFinger(ownerUserId, fingerId) != UserHandle.USER_NULL;
+         }
+ 
++        @Override
++        public boolean hasPendingKeyguardUnlock(int targetUserId) {
++            synchronized (mLock) {
++                return mPendingUnlockUserId == targetUserId
++                        && SystemClock.uptimeMillis() < mPendingUnlockExpiryMs;
++            }
++        }
++
+         @Override
+         public boolean requestSpaceSwitchAndUnlock(int targetUserId) {
+             final long now = SystemClock.uptimeMillis();
+@@ -730,15 +739,26 @@ public class SecondSpaceManagerService extends ISecondSpaceManager.Stub {
+                 mPendingUnlockExpiryMs = now + PENDING_UNLOCK_TIMEOUT_MS;
+                 mSwitchInProgressExpiryMs = now + PENDING_UNLOCK_TIMEOUT_MS;
+             }
+-            mHandler.post(() -> {
++            // Immediate CPU/GPU launch boost & wakeUp on caller thread (no IoThread queue stall)
++            final long callerToken = Binder.clearCallingIdentity();
++            try {
++                PowerManagerInternal pmi = LocalServices.getService(PowerManagerInternal.class);
++                if (pmi != null) {
++                    pmi.setPowerMode(PowerManagerInternal.MODE_LAUNCH, true);
++                    pmi.setPowerBoost(PowerManagerInternal.BOOST_INTERACTION, 1500);
++                }
++                PowerManager pm = mContext.getSystemService(PowerManager.class);
++                if (pm != null && !pm.isInteractive()) {
++                    pm.wakeUp(SystemClock.uptimeMillis(),
++                            PowerManager.WAKE_REASON_BIOMETRIC, "SecondSpaceUnlock");
++                }
++            } finally {
++                Binder.restoreCallingIdentity(callerToken);
++            }
++            mHandler.postAtFrontOfQueue(() -> {
+                 final long token = Binder.clearCallingIdentity();
+                 try {
+-                    PowerManager pm = mContext.getSystemService(PowerManager.class);
+-                    if (pm != null && !pm.isInteractive()) {
+-                        pm.wakeUp(SystemClock.uptimeMillis(),
+-                                PowerManager.WAKE_REASON_BIOMETRIC, "SecondSpaceUnlock");
+-                    }
+-                    Slog.i(TAG, "Initiating silent keyguard space switch to user " + targetUserId);
++                    Slog.i(TAG, "Initiating fast keyguard space switch to user " + targetUserId);
+                     ActivityManager.getService().switchUser(targetUserId);
+                 } catch (RemoteException e) {
+                     Slog.e(TAG, "requestSpaceSwitchAndUnlock switchUser failed", e);
+diff --git a/services/core/java/com/android/server/wallpaper/WallpaperManagerService.java b/services/core/java/com/android/server/wallpaper/WallpaperManagerService.java
+index 27e26df37f17..b3f5e543c1f4 100644
+--- a/services/core/java/com/android/server/wallpaper/WallpaperManagerService.java
++++ b/services/core/java/com/android/server/wallpaper/WallpaperManagerService.java
+@@ -1720,6 +1720,21 @@ public class WallpaperManagerService extends IWallpaperManager.Stub
+                         @Override
+                         public void onUserSwitching(int newUserId, IRemoteCallback reply) {
+                             errorCheck(newUserId);
++                            final com.android.server.secondspace.SecondSpaceManagerInternal ssmi =
++                                    com.android.server.LocalServices.getService(
++                                            com.android.server.secondspace.SecondSpaceManagerInternal.class);
++                            if (ssmi != null && ssmi.hasSecondSpace()) {
++                                // Detach old user's wallpaper synchronously (no visual leak) and
++                                // bind new user's wallpaper in parallel without stalling user switch
++                                switchUser(newUserId, null);
++                                if (reply != null) {
++                                    try {
++                                        reply.sendResult(null);
++                                    } catch (RemoteException ignored) {
++                                    }
++                                }
++                                return;
++                            }
+                             switchUser(newUserId, reply);
+                         }
+                     }, TAG);
+-- 
+2.43.0
+
